@@ -1,6 +1,7 @@
 import base64
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, HTMLResponse, Response
+from urllib.parse import quote
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 import io
@@ -28,7 +29,7 @@ except ImportError:
     except ImportError:
         # 最終備用防線
         class MockSettings:
-            GEMINI_API_KEY = "AQ.Ab8RN6Kd9HoU-3YA2zqXngcI24DFbBF_svgySXxRMxo6zs0w7A"
+            GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
         settings = MockSettings()
 
 # 引入 PDF 轉圖片套件防線
@@ -44,7 +45,7 @@ router = APIRouter()
 def find_api_key_securely() -> str:
     if hasattr(settings, "GEMINI_API_KEY") and settings.GEMINI_API_KEY:
         return settings.GEMINI_API_KEY
-    return "AQ.Ab8RN6Kd9HoU-3YA2zqXngcI24DFbBF_svgySXxRMxo6zs0w7A"
+    return os.getenv("GEMINI_API_KEY", "")
 
 API_KEY = find_api_key_securely()
 
@@ -155,7 +156,28 @@ async def recognize_room_name(payload: OCRSpaceNameRequest):
             model="gemini-2.5-flash",
             contents=[image_part, prompt]
         )
+        usage = getattr(response, "usage_metadata", None)
+        token_usage = None
+        if usage:
+            p_tok = getattr(usage, "prompt_token_count", 0) or 0
+            t_tok = getattr(usage, "thoughts_token_count", 0) or 0
+            c_tok = getattr(usage, "candidates_token_count", 0) or 0
+            tot_tok = getattr(usage, "total_token_count", 0) or (p_tok + t_tok + c_tok)
+            token_usage = {
+                "mode": "局部房間名稱 OCR",
+                "model": "gemini-2.5-flash",
+                "prompt_tokens": p_tok,
+                "thoughts_tokens": t_tok,
+                "output_tokens": c_tok,
+                "total_tokens": tot_tok,
+            }
+            print(f"[Token 統計 - 局部OCR] 輸入: {p_tok} | 思考: {t_tok} | 輸出: {c_tok} | 總計: {tot_tok} tokens")
         text = response.text.strip()
+        text = re.sub(r'[^\w\u4e00-\u9fa5]', '', text)
+        if text and text != "EMPTY" and len(text) <= 10:
+            return {"status": "success", "space_name": text, "token_usage": token_usage}
+        return {"status": "success", "space_name": "", "token_usage": token_usage}
+        # fallback below
         text = re.sub(r'[^\w\u4e00-\u9fa5]', '', text)
         if text and text != "EMPTY" and len(text) <= 10:
             return {"status": "success", "space_name": text}
@@ -483,7 +505,19 @@ async def upload_layout(request: Request):
                     "calc_basis": "VRV",
                     "modifiers": []
                 })
-            return {"status": "success", "spaces": results, "preview_url": preview_base64}
+            return {
+                "status": "success",
+                "spaces": results,
+                "preview_url": preview_base64,
+                "token_usage": {
+                    "mode": "DXF 本地向量解析 (0 Token)",
+                    "model": "Local-DXF",
+                    "prompt_tokens": 0,
+                    "thoughts_tokens": 0,
+                    "output_tokens": 0,
+                    "total_tokens": 0,
+                }
+            }
 
         # 🎯 核心升級：調用 VV17 智慧策略引擎 (Rule 1/2/3/4 四防線 + pdfplumber 數據流 & XChange Hints 註解)
         if GeminiService:
@@ -610,7 +644,8 @@ async def upload_layout(request: Request):
             "detected_scale": f"{paper_size} {scale_ratio}",
             "spaces": results,
             "image_preview": preview_url,
-            "is_blank_plan": is_blank_plan
+            "is_blank_plan": is_blank_plan,
+            "token_usage": getattr(GeminiService, "last_token_usage", None)
         }
 
     except Exception as e:
@@ -749,10 +784,24 @@ class CopilotChatRequest(BaseModel):
 class CreateUserRequest(BaseModel):
     username: Optional[str] = ""
     email: Optional[str] = ""
-    password: str
+    password: Optional[str] = ""
     display_name: Optional[str] = ""
     full_name: Optional[str] = ""
+    department: Optional[str] = ""
     role: str = "engineer"
+
+class CheckStatusRequest(BaseModel):
+    email: str
+
+class SetPasswordRequest(BaseModel):
+    email: str
+    new_password: str
+
+class DownloadLogRequest(BaseModel):
+    case_name: str
+    building_type: str
+    filename: Optional[str] = ""
+    equipment_summary: Optional[str] = ""
 
 class ActionLogRequest(BaseModel):
     action: str
@@ -773,12 +822,61 @@ async def api_login(payload: LoginRequest, request: Request):
     identifier = (payload.email or payload.username or "").strip()
     res = auth_srv.login(identifier, payload.password, ip, ua)
     if not res.get("success"):
-        raise HTTPException(status_code=401, detail=res.get("message", "登入失敗"))
-    # 雙向相容 status 與 full_name
+        return res
     res["status"] = "success"
     if "user" in res and "display_name" in res["user"]:
         res["user"]["full_name"] = res["user"]["display_name"]
     return res
+
+@router.post("/auth/check-status")
+async def api_check_status(payload: CheckStatusRequest):
+    from app.services.auth_service import AuthService
+    auth_srv = AuthService.get_instance()
+    return auth_srv.check_user_status(payload.email)
+
+@router.post("/auth/set-password")
+async def api_set_password(payload: SetPasswordRequest, request: Request):
+    from app.services.auth_service import AuthService
+    auth_srv = AuthService.get_instance()
+    ip = get_client_ip(request)
+    ua = request.headers.get("User-Agent", "Unknown")
+    res = auth_srv.set_new_password(payload.email, payload.new_password, ip, ua)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("message", "設定失敗"))
+    res["status"] = "success"
+    if "user" in res and "display_name" in res["user"]:
+        res["user"]["full_name"] = res["user"]["display_name"]
+    return res
+
+@router.get("/auth/email-review", response_class=HTMLResponse)
+async def api_email_review(email: str, action: str, sig: str, request: Request):
+    from app.services.email_service import verify_review_signature
+    from app.services.auth_service import AuthService
+    if action not in ("approve", "reject") or not verify_review_signature(email, action, sig):
+        return HTMLResponse(
+            content="<html><body style='font-family:Microsoft JhengHei;padding:40px;text-align:center;'><h2>❌ 審核連結無效或簽章驗證失敗</h2></body></html>",
+            status_code=400
+        )
+    auth_srv = AuthService.get_instance()
+    ip = get_client_ip(request)
+    ua = request.headers.get("User-Agent", "EmailReview")
+    res = auth_srv.approve_user(email, action, "管理者(Gmail)", ip, ua, wait_new_password=True)
+    color = "#16a34a" if action == "approve" else "#dc2626"
+    icon = "✅" if action == "approve" else "🚫"
+    title = "已通過核准！" if action == "approve" else "已拒絕此申請"
+    html = f"""
+    <!DOCTYPE html>
+    <html lang="zh-Hant">
+    <body style="margin:0;padding:40px;background:#f1f5f9;font-family:'Microsoft JhengHei',sans-serif;">
+      <div style="max-width:520px;margin:40px auto;background:#fff;border-radius:14px;padding:32px;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,0.08);border-top:6px solid {color};">
+        <div style="font-size:48px;margin-bottom:12px;">{icon}</div>
+        <h2 style="margin:0 0 12px;color:#0f172a;">{title}</h2>
+        <p style="color:#475569;font-size:15px;line-height:1.6;">{res.get("message", "")}</p>
+      </div>
+    </body>
+    </html>
+    """
+    return HTMLResponse(content=html)
 
 @router.post("/auth/logout")
 async def api_logout(request: Request, payload: Optional[LogoutRequest] = None):
@@ -815,33 +913,55 @@ async def api_get_audit_logs(request: Request, limit: int = 200):
     from app.services.auth_service import AuthService
     auth_srv = AuthService.get_instance()
     auth_header = request.headers.get("Authorization", "")
-    token = ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ")[1]
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
     user_info = auth_srv.verify_token(token)
     if not user_info or user_info.get("role") != "admin":
         raise HTTPException(status_code=403, detail="權限不足，僅系統管理員具備檢視審計日誌權限")
-    logs = auth_srv.get_audit_logs(limit=limit)
-    return {"success": True, "status": "success", "logs": logs}
+    return {"success": True, "status": "success", "logs": auth_srv.get_audit_logs(limit=limit)}
+
+@router.get("/admin/download-logs")
+async def api_get_download_logs(request: Request, limit: int = 300):
+    from app.services.auth_service import AuthService
+    auth_srv = AuthService.get_instance()
+    auth_header = request.headers.get("Authorization", "")
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
+    user_info = auth_srv.verify_token(token)
+    if not user_info or user_info.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="權限不足")
+    return {"success": True, "logs": auth_srv.get_download_logs(limit=limit)}
+
+@router.get("/admin/export-records")
+async def api_export_admin_records(request: Request):
+    from app.services.auth_service import AuthService
+    auth_srv = AuthService.get_instance()
+    auth_header = request.headers.get("Authorization", "")
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
+    user_info = auth_srv.verify_token(token)
+    if not user_info or user_info.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="權限不足，僅系統管理員可匯出紀錄")
+    xlsx_bytes = auth_srv.export_admin_records_excel()
+    fname = quote("大金空調選機系統_權限與登入下載紀錄.xlsx")
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{fname}"}
+    )
 
 @router.get("/admin/users")
 async def api_list_users(request: Request):
     from app.services.auth_service import AuthService
     auth_srv = AuthService.get_instance()
     auth_header = request.headers.get("Authorization", "")
-    token = ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ")[1]
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
     user_info = auth_srv.verify_token(token)
     if not user_info or user_info.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="權限不足，僅系統管理員具備使用者管理權限")
-    users = auth_srv.list_users()
-    return {"success": True, "users": users}
+        raise HTTPException(status_code=403, detail="權限不足")
+    return {"success": True, "users": auth_srv.list_users()}
 
 class ApproveUserRequest(BaseModel):
     user_id: Optional[Any] = None
     email: Optional[str] = ""
-    action: str = "approve"  # "approve" | "reject"
+    action: str = "approve"
 
 @router.post("/auth/register")
 async def api_register_user(payload: CreateUserRequest, request: Request):
@@ -850,8 +970,9 @@ async def api_register_user(payload: CreateUserRequest, request: Request):
     ip = get_client_ip(request)
     ua = request.headers.get("User-Agent", "Unknown")
     identifier = (payload.email or payload.username or "").strip()
-    name = (payload.display_name or payload.full_name or identifier).strip()
-    res = auth_srv.register_user(identifier, payload.password, name, payload.role, ip, ua)
+    name = (payload.display_name or payload.full_name or "").strip()
+    dept = (payload.department or "").strip()
+    res = auth_srv.register_user(identifier, name, dept, payload.password or "", payload.role, ip, ua)
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("message", "申請失敗"))
     return res
@@ -861,31 +982,26 @@ async def api_get_pending_users(request: Request):
     from app.services.auth_service import AuthService
     auth_srv = AuthService.get_instance()
     auth_header = request.headers.get("Authorization", "")
-    token = ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ")[1]
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
     user_info = auth_srv.verify_token(token)
     if not user_info or user_info.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="權限不足，僅系統管理員具備檢視待審核名單權限")
-    pending = auth_srv.get_pending_users()
-    return {"success": True, "pending_users": pending}
+        raise HTTPException(status_code=403, detail="權限不足")
+    return {"success": True, "pending_users": auth_srv.get_pending_users()}
 
 @router.post("/admin/approve-user")
 async def api_approve_user(payload: ApproveUserRequest, request: Request):
     from app.services.auth_service import AuthService
     auth_srv = AuthService.get_instance()
     auth_header = request.headers.get("Authorization", "")
-    token = ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ")[1]
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
     user_info = auth_srv.verify_token(token)
     if not user_info or user_info.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="權限不足，僅系統管理員具備核通帳號權限")
+        raise HTTPException(status_code=403, detail="權限不足")
     target = payload.user_id if payload.user_id is not None else payload.email
     admin_name = user_info.get("display_name") or user_info.get("username")
     ip = get_client_ip(request)
     ua = request.headers.get("User-Agent", "Unknown")
-    res = auth_srv.approve_user(target, payload.action, admin_name, ip, ua)
+    res = auth_srv.approve_user(target, payload.action, admin_name, ip, ua, wait_new_password=True)
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("message", "操作失敗"))
     return res
@@ -895,33 +1011,55 @@ async def api_create_user(payload: CreateUserRequest, request: Request):
     from app.services.auth_service import AuthService
     auth_srv = AuthService.get_instance()
     auth_header = request.headers.get("Authorization", "")
-    token = ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ")[1]
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
     user_info = auth_srv.verify_token(token)
     if not user_info or user_info.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="權限不足，僅系統管理員具備建立帳號權限")
+        raise HTTPException(status_code=403, detail="權限不足")
     identifier = (payload.email or payload.username or "").strip()
     name = (payload.display_name or payload.full_name or identifier).strip()
-    res = auth_srv.create_user(identifier, payload.password, name, payload.role)
+    res = auth_srv.create_user(identifier, payload.password or "daikin2026", name, payload.role, payload.department or "")
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("message", "建立失敗"))
     return res
+
+@router.post("/audit/log-download")
+async def api_log_download(payload: DownloadLogRequest, request: Request):
+    from app.services.auth_service import AuthService
+    auth_srv = AuthService.get_instance()
+    auth_header = request.headers.get("Authorization", "")
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
+    user_info = auth_srv.verify_token(token)
+    if not user_info:
+        raise HTTPException(status_code=401, detail="請先登入後再下載")
+    if not payload.case_name.strip() or not payload.building_type.strip():
+        raise HTTPException(status_code=400, detail="下載前必須填寫「案名」與「建物屬性」")
+    ip = get_client_ip(request)
+    ua = request.headers.get("User-Agent", "Unknown")
+    return auth_srv.log_download(
+        email=user_info.get("email") or user_info.get("username"),
+        display_name=user_info.get("display_name") or "",
+        department=user_info.get("department") or "",
+        case_name=payload.case_name.strip(),
+        building_type=payload.building_type.strip(),
+        filename=payload.filename or "",
+        equipment_summary=payload.equipment_summary or "",
+        ip_address=ip,
+        user_agent=ua,
+    )
 
 @router.post("/audit/log-action")
 async def api_log_action(payload: ActionLogRequest, request: Request):
     from app.services.auth_service import AuthService
     auth_srv = AuthService.get_instance()
     auth_header = request.headers.get("Authorization", "")
-    token = ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header.split(" ")[1]
+    token = auth_header.split(" ")[1] if auth_header.startswith("Bearer ") else ""
     user_info = auth_srv.verify_token(token)
     uname = user_info["username"] if user_info else "訪客"
     dname = user_info["display_name"] if user_info else "匿名人員"
+    dept = user_info.get("department", "") if user_info else ""
     ip = get_client_ip(request)
     ua = request.headers.get("User-Agent", "Unknown")
-    auth_srv.log_action(uname, dname, payload.action, ip, ua, payload.details or "")
+    auth_srv.log_action(uname, dname, payload.action, ip, ua, payload.details or "", email=uname, department=dept)
     return {"success": True}
 
 @router.post("/copilot/chat")

@@ -8,6 +8,19 @@ import {
   readDaikinFile,
   blobUrlToBase64
 } from './utils/projectStorage';
+// 🎯 單位下拉選單 (21 個單位) & 建物屬性下拉選單 (9 類)
+const DEPARTMENT_OPTIONS = [
+  '北一分公司', '北二分公司', '北三分公司', '基隆分公司',
+  '宜蘭分公司', '花蓮分公司', '桃園分公司', '新竹分公司',
+  '中一分公司', '中二分公司', '雲嘉分公司', '台南分公司',
+  '高雄分公司', '屏東分公司', '營業開發部', '工程部',
+  '低溫處', '專案處', '特販處', '商企處', '和泰服務行銷'
+];
+
+const BUILDING_TYPE_OPTIONS = [
+  '住宅', '飯店', '辦公室', '商業設施', '工廠', '醫院', '學校', '宗教關係', '其他'
+];
+
 // 🎯 EQUIPMENT_Data controller 分頁黃底集中控制器規格資料庫 (含高階/低階分類與價格)
 // 🎯 EQUIPMENT_Data controller&pipe 分頁集中控制器規格資料庫 (純 D3-NET 集中控制盤)
 const CONTROLLER_CANDIDATES = [
@@ -420,50 +433,256 @@ class GlobalErrorBoundary extends React.Component {
 }
 
 function App() {
-  // 🔐 系統存取密碼驗證 (預設密碼為 daikin2026)
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return !SYSTEM_ACCESS_PASSWORD || sessionStorage.getItem("app_authenticated") === "true";
+  // 🔐 公司帳號權限驗證 State (綁定 @hotaidev.com.tw + Gmail 審核 + 登入/下載紀錄)
+  const [authToken, setAuthToken] = useState(() => localStorage.getItem("ac_auth_token") || "");
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem("ac_auth_user");
+      return saved ? JSON.parse(saved) : null;
+    } catch { return null; }
   });
-  const [inputPassword, setInputPassword] = useState("");
-  const [passError, setPassError] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+    return Boolean(localStorage.getItem("ac_auth_token"));
+  });
 
-  // 登入處理 (驗證 daikin2026)
-  const handlePasswordSubmit = (e) => {
+  // login | register | pending | set_password
+  const [loginMode, setLoginMode] = useState("login");
+  const [loginForm, setLoginForm] = useState({ email: "", password: "" });
+  const [registerForm, setRegisterForm] = useState({ email: "", fullName: "", department: "" });
+  const [newPasswordForm, setNewPasswordForm] = useState({ email: "", password: "", confirmPassword: "" });
+  const [pendingInfo, setPendingInfo] = useState({ email: "", message: "", approvePreviewUrl: "" });
+  const [loginError, setLoginError] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [registerLoading, setRegisterLoading] = useState(false);
+
+  // 啟動時向後端驗證 Token 是否仍有效
+  useEffect(() => {
+    const token = localStorage.getItem("ac_auth_token");
+    if (!token) return;
+    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } })
+      .then(res => {
+        if (!res.ok) throw new Error("Token invalid");
+        return res.json();
+      })
+      .then(data => {
+        if (data?.user) {
+          setCurrentUser(data.user);
+          localStorage.setItem("ac_auth_user", JSON.stringify(data.user));
+          setIsAuthenticated(true);
+        }
+      })
+      .catch(() => {
+        localStorage.removeItem("ac_auth_token");
+        localStorage.removeItem("ac_auth_user");
+        setAuthToken("");
+        setCurrentUser(null);
+        setIsAuthenticated(false);
+      });
+  }, []);
+
+  const completeLoginSuccess = (data) => {
+    localStorage.setItem("ac_auth_token", data.token);
+    localStorage.setItem("ac_auth_user", JSON.stringify(data.user));
+    setAuthToken(data.token);
+    setCurrentUser(data.user);
+    setIsAuthenticated(true);
+    setLoginError("");
+    toast.success(`🎉 歡迎回來，${data.user.display_name || data.user.email}！`);
+    const hasSeenTour = localStorage.getItem("daikin_seen_tour");
+    if (!hasSeenTour) setShowTourModal(true);
+  };
+
+  // 登入送出
+  const handlePasswordSubmit = async (e) => {
     if (e) e.preventDefault();
-    if (inputPassword === SYSTEM_ACCESS_PASSWORD) {
-      sessionStorage.setItem("app_authenticated", "true");
-      setIsAuthenticated(true);
-      setPassError(false);
-      toast.success("🎉 身份驗證成功，歡迎使用大金空調選機系統！");
-      const hasSeenTour = localStorage.getItem("daikin_seen_tour");
-      if (!hasSeenTour) {
-        setShowTourModal(true);
+    const email = (loginForm.email || "").trim();
+    if (!email) {
+      setLoginError("請輸入公司 Email");
+      return;
+    }
+    setLoginLoading(true);
+    setLoginError("");
+    try {
+      // 先檢查帳號狀態（若已核通但未設新密碼，直接引導至設定新密碼；若審核中，彈出審核中畫面）
+      const stRes = await fetch("/api/auth/check-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email })
+      });
+      const stData = await stRes.json();
+      if (stData.exists && stData.status === "pending") {
+        setPendingInfo({
+          email,
+          message: "您的帳號目前正在【審核中】，管理者將透過 Gmail 核通，通過後方可設定密碼登入。",
+          approvePreviewUrl: ""
+        });
+        setLoginMode("pending");
+        setLoginLoading(false);
+        return;
       }
-    } else {
-      setPassError(true);
-      toast.error("❌ 存取密碼錯誤，請重新輸入！");
+      if (stData.exists && stData.status === "approved_wait_pw") {
+        setNewPasswordForm({ email: stData.email || email, password: "", confirmPassword: "" });
+        setLoginMode("set_password");
+        toast.info("✅ 您的帳號已通過審核！請設定您的新密碼即可開通使用。");
+        setLoginLoading(false);
+        return;
+      }
+
+      if (!loginForm.password) {
+        setLoginError("請輸入登入密碼");
+        setLoginLoading(false);
+        return;
+      }
+
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password: loginForm.password })
+      });
+      const data = await res.json();
+      if (data.success && data.token) {
+        completeLoginSuccess(data);
+      } else if (data.code === "PENDING") {
+        setPendingInfo({ email, message: data.message, approvePreviewUrl: "" });
+        setLoginMode("pending");
+      } else if (data.code === "NEED_SET_PASSWORD") {
+        setNewPasswordForm({ email: data.email || email, password: "", confirmPassword: "" });
+        setLoginMode("set_password");
+      } else {
+        setLoginError(data.message || data.detail || "登入失敗，請檢查 Email 與密碼");
+      }
+    } catch (err) {
+      setLoginError("無法連線至驗證伺服器，請確認後端服務已啟動。");
+    } finally {
+      setLoginLoading(false);
     }
   };
 
-  // 登出/鎖定處理
-  const handleLogout = () => {
-    sessionStorage.removeItem("app_authenticated");
-    setIsAuthenticated(false);
-    setInputPassword("");
-    setPassError(false);
-    setShowAuditModal(false);
-    setShowCopilotDrawer(false);
-    toast.info("🔒 已安全鎖定系統。");
+  // 提出帳號申請 (@hotaidev.com.tw + 姓名 + 單位)
+  const handleRegisterSubmit = async (e) => {
+    if (e) e.preventDefault();
+    const email = (registerForm.email || "").trim().toLowerCase();
+    const fullName = (registerForm.fullName || "").trim();
+    const department = (registerForm.department || "").trim();
+
+    if (!email.endsWith("@hotaidev.com.tw")) {
+      setLoginError("僅限使用 @hotaidev.com.tw 公司信箱申請！");
+      return;
+    }
+    if (!fullName) {
+      setLoginError("請輸入申請人姓名");
+      return;
+    }
+    if (!department) {
+      setLoginError("請選擇所屬單位");
+      return;
+    }
+
+    setRegisterLoading(true);
+    setLoginError("");
+    try {
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, full_name: fullName, department })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(data.detail || data.message || "申請失敗");
+      } else {
+        setPendingInfo({
+          email,
+          message: data.message || "帳號申請已送出，審核中！",
+          approvePreviewUrl: data.approve_url_preview || ""
+        });
+        setLoginMode("pending");
+      }
+    } catch (err) {
+      setLoginError("送出申請失敗，請確認後端伺服器連線。");
+    } finally {
+      setRegisterLoading(false);
+    }
   };
 
-  const [authToken] = useState("");
-  const [currentUser] = useState(null);
-  const [loginForm, setLoginForm] = useState({ email: "", password: "" });
-  const [loginError, setLoginError] = useState("");
-  const [loginLoading, setLoginLoading] = useState(false);
-  const [loginMode, setLoginMode] = useState("login");
-  const [registerForm, setRegisterForm] = useState({ email: "", password: "", fullName: "", role: "engineer" });
-  const [registerLoading, setRegisterLoading] = useState(false);
+  // 核通後設定新密碼並開通
+  const handleSetNewPasswordSubmit = async (e) => {
+    if (e) e.preventDefault();
+    if (!newPasswordForm.password || newPasswordForm.password.length < 4) {
+      setLoginError("新密碼至少需 4 個字元");
+      return;
+    }
+    if (newPasswordForm.password !== newPasswordForm.confirmPassword) {
+      setLoginError("兩次輸入的新密碼不一致");
+      return;
+    }
+    setLoginLoading(true);
+    setLoginError("");
+    try {
+      const res = await fetch("/api/auth/set-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: newPasswordForm.email,
+          new_password: newPasswordForm.password
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setLoginError(data.detail || "設定新密碼失敗");
+      } else if (data.success && data.token) {
+        completeLoginSuccess(data);
+      }
+    } catch (err) {
+      setLoginError("設定新密碼時發生連線錯誤");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  // 登出處理
+  const handleLogout = async () => {
+    const token = localStorage.getItem("ac_auth_token");
+    if (token) {
+      fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ token })
+      }).catch(() => {});
+    }
+    localStorage.removeItem("ac_auth_token");
+    localStorage.removeItem("ac_auth_user");
+    setAuthToken("");
+    setCurrentUser(null);
+    setIsAuthenticated(false);
+    setLoginForm({ email: "", password: "" });
+    setLoginMode("login");
+    setLoginError("");
+    setShowAuditModal(false);
+    setShowCopilotDrawer(false);
+    toast.info("🔒 已安全登出系統。");
+  };
+
+  // 管理者下載權限/登入/下載紀錄總表 Excel
+  const handleDownloadAdminRecords = async () => {
+    const token = localStorage.getItem("ac_auth_token");
+    if (!token) return;
+    try {
+      const res = await fetch("/api/admin/export-records", {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error("匯出權限不足或伺服器錯誤");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "大金空調選機系統_權限與登入下載紀錄.xlsx";
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("📥 已成功下載「權限與登入下載紀錄總表.xlsx」！");
+    } catch (err) {
+      toast.error(`❌ 匯出紀錄失敗：${err.message}`);
+    }
+  };
 
   // 🛡️ 審計日誌與後台管理 State (備用)
   const [showAuditModal, setShowAuditModal] = useState(false);
@@ -554,41 +773,7 @@ function App() {
     }
   };
 
-  // 外部使用者送出帳號開通申請
-  const handleRegisterSubmit = async (e) => {
-    e.preventDefault();
-    const emailVal = (registerForm.email || "").trim();
-    if (!emailVal || !registerForm.password || !registerForm.fullName) {
-      toast.error("請填寫完整的電子郵件、設定密碼與姓名！");
-      return;
-    }
-    setRegisterLoading(true);
-    try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: emailVal,
-          username: emailVal,
-          password: registerForm.password.trim(),
-          display_name: registerForm.fullName.trim(),
-          role: registerForm.role
-        })
-      });
-      const data = await res.json();
-      if (res.ok && (data.success || data.status === "success")) {
-        toast.success("📨 " + (data.message || "帳號申請已送出！請等待系統管理員審核開通。"));
-        setRegisterForm({ email: "", password: "", fullName: "", role: "engineer" });
-        setLoginMode("login");
-      } else {
-        toast.error(`❌ 申請失敗: ${data.detail || data.message || '未知錯誤'}`);
-      }
-    } catch (err) {
-      toast.error(`連線失敗: ${err.message}`);
-    } finally {
-      setRegisterLoading(false);
-    }
-  };
+  // (已整合至上方最新權限申請流程 handleRegisterSubmit)
 
   // 建立新使用者 (以 Email 為主要識別)
   const handleCreateUser = async (e) => {
@@ -989,6 +1174,7 @@ function App() {
     totalCount: 0,
     selectedCount: 0,
     projectName: '',
+    buildingType: '',            // 🎯 強制填寫：建物屬性 (9類)
     saveProjectFile: true,       // 🎯 預設勾選：同步儲存/下載 .daikin 專案檔
     saveToIndexedDB: true,       // 🎯 預設勾選：儲存至本機案場庫
     exportScope: 'all'           // 'all' | 'selected'
@@ -2982,7 +3168,9 @@ function App() {
           };
           return newRows;
         });
-        toast.success(`✨ 自動辨識空間標籤：【${recognizedName}】！`);
+        const tokStr = data.token_usage ? ` (消耗 ${data.token_usage.total_tokens} Tokens)` : '';
+        if (data.token_usage) console.info('[Token 統計 - 局部OCR]', data.token_usage);
+        toast.success(`✨ 自動辨識空間標籤：【${recognizedName}】${tokStr}！`);
       }
     } catch (e) {
       console.log("OCR failed:", e);
@@ -3738,7 +3926,10 @@ function App() {
             setRows(groupedRows);
             setOutdoorGroups(initialGroups);
             isBackendSuccess = true;
-            toast.success(`✨ 已連線 Python 雲端 AI 引擎！精準解析出 ${groupedRows.length} 個動態空間。`);
+            const u = data.token_usage;
+            const tokMsg = u ? (u.total_tokens > 0 ? ` | 📊 Token 消耗: ${u.total_tokens} (輸入 ${u.prompt_tokens} / 思考 ${u.thoughts_tokens || 0} / 輸出 ${u.output_tokens})` : ` | 📊 Token 消耗: 0 (${u.mode})`) : '';
+            if (u) console.info('[Token 統計 - 圖面解析]', u);
+            toast.success(`✨ 已連線 Python 雲端 AI 引擎！精準解析出 ${groupedRows.length} 個動態空間${tokMsg}`);
           }
         }
       } catch (err) {
@@ -4111,7 +4302,10 @@ function App() {
               };
             });
             setRows(normalizedData);
-            toast.success(`✨ 【自動框面積】成功！已由 Gemini Vision AI 精確劃出 ${normalizedData.length} 大彩色半透明底框與試算數據！`);
+            const u = data.token_usage;
+            const tokMsg = u ? (u.total_tokens > 0 ? ` | 📊 Token 消耗: ${u.total_tokens} (輸入 ${u.prompt_tokens} / 思考 ${u.thoughts_tokens || 0} / 輸出 ${u.output_tokens})` : ` | 📊 Token 消耗: 0 (${u.mode})`) : '';
+            if (u) console.info('[Token 統計 - 自動框面積]', u);
+            toast.success(`✨ 【自動框面積】成功！已由 Gemini Vision AI 精確劃出 ${normalizedData.length} 大彩色半透明底框與試算數據${tokMsg}！`);
             return;
           }
         }
@@ -5949,7 +6143,8 @@ function App() {
       show: true,
       totalCount,
       selectedCount,
-      projectName: defaultName,
+      projectName: defaultName === "空白畫布" ? "" : defaultName,
+      buildingType: "",
       saveProjectFile: true,       // 🎯 預設勾選同步儲存專案檔
       saveToIndexedDB: true,       // 🎯 預設勾選存入本機案場庫
       exportScope: (selectedCount > 0 && selectedCount < totalCount) ? 'selected' : 'all'
@@ -6145,69 +6340,249 @@ function App() {
   };
 
   if (!isAuthenticated) {
+    const inputStyle = {
+      width: '100%',
+      padding: '11px 14px',
+      borderRadius: '8px',
+      border: '1px solid #475569',
+      backgroundColor: '#0f172a',
+      color: '#fff',
+      fontSize: '14px',
+      boxSizing: 'border-box',
+      marginBottom: '12px',
+      outline: 'none'
+    };
     return (
       <div style={{
+        height: '100vh',
         display: 'flex',
-        alignItems: 'center',
+        flexDirection: 'column',
         justifyContent: 'center',
-        minHeight: '100vh',
+        alignItems: 'center',
         backgroundColor: '#0f172a',
-        fontFamily: "'Outfit', 'Noto Sans TC', sans-serif"
+        fontFamily: 'system-ui, -apple-system, "Microsoft JhengHei", sans-serif',
+        padding: '16px'
       }}>
         <ToastContainer theme="dark" position="top-right" autoClose={4000} />
         <div style={{
           backgroundColor: '#1e293b',
-          padding: '40px 30px',
+          padding: '32px 28px',
           borderRadius: '16px',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.55)',
           border: '1px solid #334155',
-          textAlign: 'center',
-          maxWidth: '380px',
-          width: '90%'
+          maxWidth: '420px',
+          width: '100%'
         }}>
-          <div style={{ fontSize: '48px', marginBottom: '15px' }}>🔒</div>
-          <h2 style={{ color: '#f8fafc', margin: '0 0 10px 0', fontSize: '20px' }}>大金空調選機系統存取保護</h2>
-          <p style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '25px', lineHeight: '1.5' }}>
-            本系統設有測試存取限制，請輸入存取密碼以解鎖進入頁面。
-          </p>
-          <form onSubmit={handlePasswordSubmit}>
-            <input
-              type="password"
-              placeholder="請輸入測試存取密碼"
-              value={inputPassword}
-              onChange={(e) => setInputPassword(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '12px 15px',
-                borderRadius: '8px',
-                border: passError ? '2px solid #ef4444' : '1px solid #475569',
-                backgroundColor: '#0f172a',
-                color: '#fff',
-                fontSize: '15px',
-                textAlign: 'center',
-                boxSizing: 'border-box',
-                marginBottom: '15px',
-                outline: 'none'
-              }}
-            />
-            <button
-              type="submit"
-              style={{
-                width: '100%',
-                padding: '12px',
-                borderRadius: '8px',
-                border: 'none',
-                backgroundColor: '#0284c7',
-                color: '#fff',
-                fontWeight: 'bold',
-                fontSize: '15px',
-                cursor: 'pointer',
-                transition: 'background-color 0.2s'
-              }}
-            >
-              🚀 解鎖進入系統
-            </button>
-          </form>
+          <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+            <div style={{ fontSize: '42px', marginBottom: '8px' }}>
+              {loginMode === 'pending' ? '⏳' : loginMode === 'set_password' ? '🔑' : '🔐'}
+            </div>
+            <h2 style={{ color: '#f8fafc', margin: '0 0 6px 0', fontSize: '20px', fontWeight: 'bold' }}>
+              大金空調選機系統權限登入
+            </h2>
+            <p style={{ color: '#94a3b8', fontSize: '12.5px', margin: 0 }}>
+              限用 <strong style={{ color: '#38bdf8' }}>@hotaidev.com.tw</strong> 公司帳號申請與登入
+            </p>
+          </div>
+
+          {loginMode !== 'pending' && loginMode !== 'set_password' && (
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '18px', backgroundColor: '#0f172a', padding: '4px', borderRadius: '10px' }}>
+              <button
+                type="button"
+                onClick={() => { setLoginMode('login'); setLoginError(''); }}
+                style={{
+                  flex: 1, padding: '8px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px',
+                  backgroundColor: loginMode === 'login' ? '#0284c7' : 'transparent',
+                  color: loginMode === 'login' ? '#fff' : '#94a3b8'
+                }}
+              >
+                帳號登入
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLoginMode('register'); setLoginError(''); }}
+                style={{
+                  flex: 1, padding: '8px', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px',
+                  backgroundColor: loginMode === 'register' ? '#059669' : 'transparent',
+                  color: loginMode === 'register' ? '#fff' : '#94a3b8'
+                }}
+              >
+                申請開通帳號
+              </button>
+            </div>
+          )}
+
+          {loginError && (
+            <div style={{
+              backgroundColor: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', color: '#fca5a5',
+              padding: '10px 12px', borderRadius: '8px', fontSize: '12.5px', marginBottom: '14px', lineHeight: '1.5'
+            }}>
+              {loginError}
+            </div>
+          )}
+
+          {loginMode === 'login' && (
+            <form onSubmit={handlePasswordSubmit}>
+              <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                公司 Email
+              </label>
+              <input
+                type="email"
+                placeholder="例如：1234567@hotaidev.com.tw"
+                value={loginForm.email}
+                onChange={(e) => setLoginForm(prev => ({ ...prev, email: e.target.value }))}
+                style={inputStyle}
+                required
+              />
+              <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                登入密碼 <span style={{ color: '#64748b', fontWeight: 'normal' }}>(若剛通過審核請直接點下方登入設定新密碼)</span>
+              </label>
+              <input
+                type="password"
+                placeholder="請輸入密碼"
+                value={loginForm.password}
+                onChange={(e) => setLoginForm(prev => ({ ...prev, password: e.target.value }))}
+                style={inputStyle}
+              />
+              <button
+                type="submit"
+                disabled={loginLoading}
+                style={{
+                  width: '100%', padding: '12px', borderRadius: '8px', border: 'none',
+                  backgroundColor: '#0284c7', color: '#fff', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer'
+                }}
+              >
+                {loginLoading ? '⏳ 驗證中...' : '🚀 登入進入系統'}
+              </button>
+            </form>
+          )}
+
+          {loginMode === 'register' && (
+            <form onSubmit={handleRegisterSubmit}>
+              <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                1. 公司 Email（須為 @hotaidev.com.tw）
+              </label>
+              <input
+                type="email"
+                placeholder="例如：1234567@hotaidev.com.tw"
+                value={registerForm.email}
+                onChange={(e) => setRegisterForm(prev => ({ ...prev, email: e.target.value }))}
+                style={inputStyle}
+                required
+              />
+              <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                2. 申請人姓名
+              </label>
+              <input
+                type="text"
+                placeholder="例如：林小明"
+                value={registerForm.fullName}
+                onChange={(e) => setRegisterForm(prev => ({ ...prev, fullName: e.target.value }))}
+                style={inputStyle}
+                required
+              />
+              <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                3. 所屬單位
+              </label>
+              <select
+                value={registerForm.department}
+                onChange={(e) => setRegisterForm(prev => ({ ...prev, department: e.target.value }))}
+                style={inputStyle}
+                required
+              >
+                <option value="">-- 請選擇單位 --</option>
+                {DEPARTMENT_OPTIONS.map(d => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={registerLoading}
+                style={{
+                  width: '100%', padding: '12px', borderRadius: '8px', border: 'none',
+                  backgroundColor: '#059669', color: '#fff', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', marginTop: '4px'
+                }}
+              >
+                {registerLoading ? '⏳ 送出申請中...' : '📨 送出申請（待管理者核准）'}
+              </button>
+            </form>
+          )}
+
+          {loginMode === 'pending' && (
+            <div style={{ textAlign: 'center', padding: '10px 0' }}>
+              <div style={{
+                backgroundColor: 'rgba(245, 158, 11, 0.15)', border: '1px solid #f59e0b', color: '#fcd34d',
+                padding: '14px', borderRadius: '10px', fontSize: '13.5px', lineHeight: '1.6', marginBottom: '16px'
+              }}>
+                <div style={{ fontWeight: 'bold', fontSize: '16px', marginBottom: '6px' }}>⏳ 帳號審核中</div>
+                <div>{pendingInfo.message}</div>
+                <div style={{ marginTop: '8px', fontSize: '12px', color: '#cbd5e1' }}>
+                  申請帳號：<b>{pendingInfo.email}</b>
+                </div>
+              </div>
+              {pendingInfo.approvePreviewUrl && (
+                <div style={{ marginBottom: '12px', padding: '8px', backgroundColor: '#0f172a', borderRadius: '8px', fontSize: '11px', color: '#94a3b8' }}>
+                  尚未設定 Gmail 應用程式密碼，本地測試核准連結：
+                  <a href={pendingInfo.approvePreviewUrl} target="_blank" rel="noreferrer" style={{ color: '#34d399', display: 'block', marginTop: '4px', wordBreak: 'break-all' }}>
+                    點擊此處模擬管理者通過核准
+                  </a>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => { setLoginForm(prev => ({ ...prev, email: pendingInfo.email })); setLoginMode('login'); setLoginError(''); }}
+                style={{
+                  width: '100%', padding: '11px', borderRadius: '8px', border: '1px solid #475569',
+                  backgroundColor: '#0f172a', color: '#f8fafc', fontWeight: 'bold', fontSize: '13px', cursor: 'pointer'
+                }}
+              >
+                🔄 我已收到核准，返回輸入 Email 設定密碼
+              </button>
+            </div>
+          )}
+
+          {loginMode === 'set_password' && (
+            <form onSubmit={handleSetNewPasswordSubmit}>
+              <div style={{
+                backgroundColor: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10b981', color: '#6ee7b7',
+                padding: '10px 12px', borderRadius: '8px', fontSize: '12.5px', marginBottom: '14px'
+              }}>
+                ✅ 帳號 <b>{newPasswordForm.email}</b> 已通過審核！請設定您的新密碼以完成開通。
+              </div>
+              <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                設定新密碼（至少 4 碼）
+              </label>
+              <input
+                type="password"
+                placeholder="請輸入新密碼"
+                value={newPasswordForm.password}
+                onChange={(e) => setNewPasswordForm(prev => ({ ...prev, password: e.target.value }))}
+                style={inputStyle}
+                required
+              />
+              <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                再次確認新密碼
+              </label>
+              <input
+                type="password"
+                placeholder="請再次輸入新密碼"
+                value={newPasswordForm.confirmPassword}
+                onChange={(e) => setNewPasswordForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                style={inputStyle}
+                required
+              />
+              <button
+                type="submit"
+                disabled={loginLoading}
+                style={{
+                  width: '100%', padding: '12px', borderRadius: '8px', border: 'none',
+                  backgroundColor: '#16a34a', color: '#fff', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer'
+                }}
+              >
+                {loginLoading ? '⏳ 開通中...' : '✨ 完成密碼設定並開通進入'}
+              </button>
+            </form>
+          )}
         </div>
       </div>
     );
@@ -6304,6 +6679,57 @@ function App() {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {currentUser && (
+            <span style={{
+              fontSize: '11.5px',
+              backgroundColor: '#0f172a',
+              color: '#e2e8f0',
+              border: '1px solid #334155',
+              padding: '4px 9px',
+              borderRadius: '6px',
+              fontWeight: 'bold'
+            }}>
+              👤 {currentUser.display_name}{currentUser.department ? ` · ${currentUser.department}` : ''}
+            </span>
+          )}
+          {currentUser?.role === 'admin' && (
+            <>
+              <button
+                type="button"
+                onClick={() => { setShowAuditModal(true); fetchAuditLogs(); }}
+                style={{
+                  backgroundColor: '#1e3a8a',
+                  border: '1px solid #3b82f6',
+                  color: '#eff6ff',
+                  fontSize: '11.5px',
+                  padding: '4px 9px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontWeight: 'bold'
+                }}
+                title="開啟管理者後台：檢視審核名單、登入與下載紀錄"
+              >
+                🛡️ 管理後台
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadAdminRecords}
+                style={{
+                  backgroundColor: '#065f46',
+                  border: '1px solid #10b981',
+                  color: '#ecfdf5',
+                  fontSize: '11.5px',
+                  padding: '4px 9px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontWeight: 'bold'
+                }}
+                title="下載權限清冊、登入紀錄與下載紀錄 Excel"
+              >
+                📥 匯出紀錄總表
+              </button>
+            </>
+          )}
           {/* 🎯 專案存檔與歷史案場庫管理按鈕 */}
           <button
             type="button"
@@ -6395,9 +6821,9 @@ function App() {
               alignItems: 'center',
               gap: '4px'
             }}
-            title="鎖定系統並返回密碼驗證畫面"
+            title="登出系統並返回登入畫面"
           >
-            <span>🔒 鎖定</span>
+            <span>🔒 登出</span>
           </button>
 
           <span style={{
@@ -10837,16 +11263,16 @@ function App() {
               </button>
             </div>
 
-            {/* 專案名稱設定 */}
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', fontSize: '12.5px', color: '#94a3b8', marginBottom: '6px', fontWeight: 'bold' }}>
-                專案 / 案場名稱：
+            {/* 案名與建物屬性（下載前強制填寫） */}
+            <div style={{ marginBottom: '14px' }}>
+              <label style={{ display: 'block', fontSize: '12.5px', color: '#f8fafc', marginBottom: '6px', fontWeight: 'bold' }}>
+                案名 <span style={{ color: '#f87171' }}>* (必填)</span>：
               </label>
               <input
                 type="text"
                 value={exportConfirmModal.projectName}
                 onChange={(e) => setExportConfirmModal(prev => ({ ...prev, projectName: e.target.value }))}
-                placeholder="請輸入案場或專案名稱 (如: 信義聯勤_A戶_VRV方案)"
+                placeholder="請輸入完整案名 (如: 信義聯勤_A戶_VRV方案)"
                 style={{
                   width: '100%',
                   padding: '10px 12px',
@@ -10859,6 +11285,32 @@ function App() {
                   outline: 'none'
                 }}
               />
+            </div>
+
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', fontSize: '12.5px', color: '#f8fafc', marginBottom: '6px', fontWeight: 'bold' }}>
+                建物屬性 <span style={{ color: '#f87171' }}>* (必填，共9類)</span>：
+              </label>
+              <select
+                value={exportConfirmModal.buildingType || ''}
+                onChange={(e) => setExportConfirmModal(prev => ({ ...prev, buildingType: e.target.value }))}
+                style={{
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #334155',
+                  backgroundColor: '#1e293b',
+                  color: '#ffffff',
+                  fontSize: '14px',
+                  boxSizing: 'border-box',
+                  outline: 'none'
+                }}
+              >
+                <option value="">-- 請選擇建物屬性 --</option>
+                {BUILDING_TYPE_OPTIONS.map(bt => (
+                  <option key={bt} value={bt}>{bt}</option>
+                ))}
+              </select>
             </div>
 
             {/* 匯出範圍選擇 */}
@@ -10962,10 +11414,33 @@ function App() {
               <button
                 type="button"
                 onClick={async () => {
+                  const projName = (exportConfirmModal.projectName || '').trim();
+                  const bldgType = (exportConfirmModal.buildingType || '').trim();
+                  if (!projName) {
+                    toast.error("❌ 下載前請務必填寫「案名」！");
+                    return;
+                  }
+                  if (!bldgType) {
+                    toast.error("❌ 下載前請務必選擇「建物屬性」！");
+                    return;
+                  }
                   const targetRows = exportConfirmModal.exportScope === 'selected'
                     ? rows.filter(r => r.selected)
                     : rows;
-                  const projName = (exportConfirmModal.projectName || (file?.name ? file.name.substring(0, file.name.lastIndexOf('.')) : '大金空調選機專案')).trim();
+                  // 寫入下載紀錄
+                  const token = localStorage.getItem("ac_auth_token");
+                  if (token) {
+                    fetch("/api/audit/log-download", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                      body: JSON.stringify({
+                        case_name: projName,
+                        building_type: bldgType,
+                        filename: `選機表-${projName}.xlsx`,
+                        equipment_summary: `共 ${targetRows.length} 個空間`
+                      })
+                    }).catch(() => {});
+                  }
 
                   // 若勾選存檔
                   if (exportConfirmModal.saveProjectFile || exportConfirmModal.saveToIndexedDB) {
@@ -11867,6 +12342,26 @@ function App() {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={handleDownloadAdminRecords}
+                  style={{
+                    backgroundColor: '#0284c7',
+                    color: '#ffffff',
+                    border: 'none',
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    fontWeight: 'bold',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px'
+                  }}
+                  title="下載含帳號權限清冊、登入紀錄與下載紀錄的三合一 Excel 總表"
+                >
+                  📊 匯出 Excel 紀錄總表
+                </button>
                 <button
                   type="button"
                   onClick={handleExportAuditCsv}

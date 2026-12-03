@@ -1,12 +1,18 @@
 import os
+import io
 import sqlite3
 import hashlib
 import secrets
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any, List
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
 
 DB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data")
 DB_PATH = os.path.join(DB_DIR, "auth.db")
+
+ALLOWED_EMAIL_DOMAIN = "@hotaidev.com.tw"
+
 
 class AuthService:
     _instance = None
@@ -40,20 +46,27 @@ class AuthService:
                     password_hash TEXT NOT NULL,
                     salt TEXT NOT NULL,
                     display_name TEXT NOT NULL,
+                    department TEXT NOT NULL DEFAULT '',
                     role TEXT NOT NULL DEFAULT 'engineer',
                     status TEXT NOT NULL DEFAULT 'approved',
                     is_active INTEGER NOT NULL DEFAULT 1,
+                    reviewed_at TEXT DEFAULT '',
+                    last_login_at TEXT DEFAULT '',
                     created_at TEXT NOT NULL
                 )
             """)
 
-            # 檢查並確保舊資料表具有 email 與 status 欄位
             cursor.execute("PRAGMA table_info(users)")
             cols = [col[1] for col in cursor.fetchall()]
-            if "email" not in cols:
-                cursor.execute("ALTER TABLE users ADD COLUMN email TEXT")
-            if "status" not in cols:
-                cursor.execute("ALTER TABLE users ADD COLUMN status TEXT DEFAULT 'approved'")
+            for col_name, col_def in [
+                ("email", "TEXT"),
+                ("department", "TEXT DEFAULT ''"),
+                ("status", "TEXT DEFAULT 'approved'"),
+                ("reviewed_at", "TEXT DEFAULT ''"),
+                ("last_login_at", "TEXT DEFAULT ''"),
+            ]:
+                if col_name not in cols:
+                    cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
 
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -61,6 +74,7 @@ class AuthService:
                     username TEXT NOT NULL,
                     email TEXT,
                     display_name TEXT NOT NULL,
+                    department TEXT DEFAULT '',
                     action TEXT NOT NULL,
                     ip_address TEXT NOT NULL,
                     user_agent TEXT NOT NULL,
@@ -73,6 +87,23 @@ class AuthService:
             audit_cols = [col[1] for col in cursor.fetchall()]
             if "email" not in audit_cols:
                 cursor.execute("ALTER TABLE audit_logs ADD COLUMN email TEXT")
+            if "department" not in audit_cols:
+                cursor.execute("ALTER TABLE audit_logs ADD COLUMN department TEXT DEFAULT ''")
+
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS download_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    department TEXT DEFAULT '',
+                    case_name TEXT NOT NULL,
+                    building_type TEXT NOT NULL,
+                    filename TEXT DEFAULT '',
+                    equipment_summary TEXT DEFAULT '',
+                    ip_address TEXT DEFAULT '',
+                    timestamp TEXT NOT NULL
+                )
+            """)
 
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
@@ -84,156 +115,170 @@ class AuthService:
                 )
             """)
 
-            # 建立或更新預設種子帳號 (含完整 email，且均為已核准 approved)
+            # 預設系統管理員帳號（供管理者登入查看後台紀錄使用）
             default_users = [
-                ("admin", "admin@daikin.com.tw", "daikin2026", "系統管理員", "admin"),
-                ("engineer", "engineer@daikin.com.tw", "daikin888", "空調工程師 (測試)", "engineer"),
-                ("sales", "sales@daikin.com.tw", "daikin666", "專案業務部", "sales")
+                ("flittlefrog06018@gmail.com", "flittlefrog06018@gmail.com", "daikin2026", "系統管理員", "設計支援部", "admin"),
+                ("admin", "admin@daikin.com.tw", "daikin2026", "系統管理員", "設計支援部", "admin"),
             ]
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-            for u, em, p, name, role in default_users:
+            for u, em, p, name, dept, role in default_users:
                 cursor.execute("SELECT id FROM users WHERE username = ? OR email = ?", (u, em))
                 row = cursor.fetchone()
                 if not row:
                     salt = secrets.token_hex(8)
                     pwd_hash = self._hash_password(p, salt)
                     cursor.execute(
-                        "INSERT INTO users (username, email, password_hash, salt, display_name, role, status, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 'approved', 1, ?)",
-                        (u, em, pwd_hash, salt, name, role, now_str)
+                        """INSERT INTO users
+                           (username, email, password_hash, salt, display_name, department, role, status, is_active, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?)""",
+                        (u, em, pwd_hash, salt, name, dept, role, now_str)
                     )
                 else:
-                    cursor.execute("UPDATE users SET email = ?, status = 'approved', is_active = 1 WHERE id = ?", (em, row[0]))
+                    cursor.execute(
+                        "UPDATE users SET email = ?, department = ?, status = 'approved', is_active = 1 WHERE id = ?",
+                        (em, dept, row[0])
+                    )
 
             conn.commit()
 
-    def register_user(self, email_or_username: str, password: str, display_name: str, role: str, ip: str = "", user_agent: str = "") -> Dict[str, Any]:
-        identifier = email_or_username.strip()
-        if not identifier or not password:
-            return {"success": False, "message": "Email 與密碼不能為空"}
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)", (identifier, identifier))
-            if cursor.fetchone():
-                return {"success": False, "message": "此 Email 已經註冊過，若尚未開通請聯繫管理員審核"}
-            salt = secrets.token_hex(8)
-            pwd_hash = self._hash_password(password, salt)
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            # 新申請註冊的帳號，預設 status='pending', is_active=0，需等管理員核通
-            cursor.execute(
-                "INSERT INTO users (username, email, password_hash, salt, display_name, role, status, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?)",
-                (identifier, identifier, pwd_hash, salt, display_name or identifier, role or "engineer", now_str)
-            )
-            # 寫入日誌通報管理員
-            cursor.execute(
-                "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (identifier, identifier, display_name or identifier, "USER_APPLY", ip, user_agent, f"提出帳號開通申請 (身分: {role})，等待核通", now_str)
-            )
-            conn.commit()
-            return {"success": True, "message": "帳號申請已送出！系統管理員已收到通知，請靜候後台核准開通。"}
+    def register_user(
+        self,
+        email: str,
+        display_name: str,
+        department: str,
+        password: str = "",
+        role: str = "engineer",
+        ip: str = "",
+        user_agent: str = "",
+    ) -> Dict[str, Any]:
+        email_clean = (email or "").strip().lower()
+        name_clean = (display_name or "").strip()
+        dept_clean = (department or "").strip()
 
-    def get_pending_users(self) -> List[Dict[str, Any]]:
-        with self._get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                SELECT id, username, COALESCE(email, username) as email, display_name, role, status, is_active, created_at 
-                FROM users 
-                WHERE status = 'pending' OR is_active = 0
-                ORDER BY id DESC
-            """)
-            return [dict(r) for r in cursor.fetchall()]
+        if not email_clean or not email_clean.endswith(ALLOWED_EMAIL_DOMAIN):
+            return {"success": False, "message": f"僅限使用 {ALLOWED_EMAIL_DOMAIN} 公司信箱申請！"}
+        if not name_clean:
+            return {"success": False, "message": "請填寫申請人姓名"}
+        if not dept_clean:
+            return {"success": False, "message": "請選擇所屬單位"}
 
-    def approve_user(self, identifier_or_id: Any, action: str, admin_name: str, ip: str = "", user_agent: str = "") -> Dict[str, Any]:
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                SELECT id, username, email, display_name, role FROM users 
-                WHERE id = ? OR LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)
-            """, (identifier_or_id, str(identifier_or_id), str(identifier_or_id)))
-            target_user = cursor.fetchone()
-            if not target_user:
-                return {"success": False, "message": "查無此待審核使用者"}
-
-            user_email = target_user["email"] or target_user["username"]
-            if action == "approve":
-                cursor.execute("UPDATE users SET is_active = 1, status = 'approved' WHERE id = ?", (target_user["id"],))
+            cursor.execute(
+                "SELECT id, status FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)",
+                (email_clean, email_clean)
+            )
+            existing = cursor.fetchone()
+            if existing:
+                st = existing["status"]
+                if st == "pending":
+                    return {"success": False, "code": "PENDING", "message": "您的帳號正在審核中，請靜待管理者透過 Email 核准。"}
+                if st == "approved_wait_pw":
+                    return {"success": False, "code": "NEED_SET_PASSWORD", "message": "您的帳號已通過審核！請直接於登入頁設定新密碼開通。"}
+                if st == "approved":
+                    return {"success": False, "code": "APPROVED", "message": "此 Email 已開通使用，請直接輸入密碼登入。"}
+                # 若先前被拒絕，允許重新提出申請
+                temp_pw = password or secrets.token_hex(12)
+                salt = secrets.token_hex(8)
+                pwd_hash = self._hash_password(temp_pw, salt)
                 cursor.execute(
-                    "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (user_email, user_email, target_user["display_name"], "USER_APPROVED", ip, user_agent, f"管理員 {admin_name} 已審核通過並開通使用權限", now_str)
+                    """UPDATE users
+                       SET password_hash = ?, salt = ?, display_name = ?, department = ?, status = 'pending', is_active = 0, created_at = ?
+                       WHERE id = ?""",
+                    (pwd_hash, salt, name_clean, dept_clean, now_str, existing["id"])
                 )
-                conn.commit()
-                return {"success": True, "message": f"已成功核准開通帳號：{user_email}"}
             else:
-                cursor.execute("UPDATE users SET is_active = 0, status = 'rejected' WHERE id = ?", (target_user["id"],))
+                temp_pw = password or secrets.token_hex(12)
+                salt = secrets.token_hex(8)
+                pwd_hash = self._hash_password(temp_pw, salt)
                 cursor.execute(
-                    "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (user_email, user_email, target_user["display_name"], "USER_REJECTED", ip, user_agent, f"管理員 {admin_name} 駁回此帳號申請", now_str)
+                    """INSERT INTO users
+                       (username, email, password_hash, salt, display_name, department, role, status, is_active, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)""",
+                    (email_clean, email_clean, pwd_hash, salt, name_clean, dept_clean, role or "engineer", now_str)
                 )
-                conn.commit()
-                return {"success": True, "message": f"已駁回帳號申請：{user_email}"}
 
-    def login(self, identifier: str, password: str, ip: str, user_agent: str) -> Dict[str, Any]:
-        identifier = identifier.strip()
+            cursor.execute(
+                """INSERT INTO audit_logs
+                   (username, email, display_name, department, action, ip_address, user_agent, details, timestamp)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (email_clean, email_clean, name_clean, dept_clean, "USER_APPLY", ip, user_agent, f"單位：{dept_clean}，等待管理者 Gmail 核准", now_str)
+            )
+            conn.commit()
+
+        from app.services.email_service import send_admin_approval_email
+        mail_res = send_admin_approval_email(email_clean, name_clean, dept_clean, now_str)
+
+        return {
+            "success": True,
+            "code": "PENDING",
+            "email_sent": mail_res.get("sent", False),
+            "approve_url_preview": None if mail_res.get("sent") else mail_res.get("approve_url"),
+            "message": "帳號申請已送出！目前狀態為【審核中】，管理者將透過 Gmail 進行核通。"
+        }
+
+    def check_user_status(self, email: str) -> Dict[str, Any]:
+        email_clean = (email or "").strip().lower()
+        if not email_clean:
+            return {"exists": False, "status": "none", "message": "請輸入 Email"}
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                SELECT * FROM users 
-                WHERE LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)
-            """, (identifier, identifier))
+            cursor.execute(
+                "SELECT id, email, display_name, department, status, is_active FROM users WHERE LOWER(username) = ? OR LOWER(COALESCE(email, '')) = ?",
+                (email_clean, email_clean)
+            )
+            row = cursor.fetchone()
+            if not row:
+                return {"exists": False, "status": "not_found", "message": "查無此帳號，請先提出申請"}
+            return {
+                "exists": True,
+                "status": row["status"],
+                "email": row["email"],
+                "display_name": row["display_name"],
+                "department": row["department"] or ""
+            }
+
+    def set_new_password(self, email: str, new_password: str, ip: str = "", user_agent: str = "") -> Dict[str, Any]:
+        email_clean = (email or "").strip().lower()
+        if not email_clean or not new_password or len(new_password) < 4:
+            return {"success": False, "message": "請輸入至少 4 碼的新密碼"}
+
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(COALESCE(email, '')) = ?",
+                (email_clean, email_clean)
+            )
             user = cursor.fetchone()
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
             if not user:
-                cursor.execute(
-                    "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (identifier or "未知Email", identifier or "未知Email", "未知人員", "LOGIN_FAILED", ip, user_agent, "帳號不存在", now_str)
-                )
-                conn.commit()
-                return {"success": False, "message": "Email 或密碼錯誤，請確認後重試"}
+                return {"success": False, "message": "查無此 Email 帳號"}
+            if user["status"] not in ("approved_wait_pw", "approved"):
+                if user["status"] == "pending":
+                    return {"success": False, "code": "PENDING", "message": "您的帳號尚在審核中，請待管理者核通後再設定密碼"}
+                return {"success": False, "message": "此帳號目前無法設定密碼"}
 
-            # 驗證密碼
-            expected_hash = self._hash_password(password, user["salt"])
-            user_email = user["email"] or user["username"]
-            if user["password_hash"] != expected_hash:
-                cursor.execute(
-                    "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (user_email, user_email, user["display_name"], "LOGIN_FAILED", ip, user_agent, "密碼比對失敗", now_str)
-                )
-                conn.commit()
-                return {"success": False, "message": "Email 或密碼錯誤，請確認後重試"}
+            salt = secrets.token_hex(8)
+            pwd_hash = self._hash_password(new_password, salt)
+            cursor.execute(
+                "UPDATE users SET password_hash = ?, salt = ?, status = 'approved', is_active = 1, last_login_at = ? WHERE id = ?",
+                (pwd_hash, salt, now_str, user["id"])
+            )
 
-            # 檢查審核狀態 (核通機制)
-            user_status = user["status"] if "status" in user.keys() else ("approved" if user["is_active"] == 1 else "pending")
-            if user_status == "pending" or user["is_active"] == 0:
-                cursor.execute(
-                    "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (user_email, user_email, user["display_name"], "LOGIN_BLOCKED", ip, user_agent, "帳號待管理員審核中", now_str)
-                )
-                conn.commit()
-                return {
-                    "success": False,
-                    "message": "⚠️ 您的帳號已提出申請，目前正處於【待管理員審核】狀態。管理員後台已收到通知，請靜候核准開通後方可登入！"
-                }
-
-            if user_status == "rejected":
-                return {
-                    "success": False,
-                    "message": "❌ 該帳號已被管理員駁回或停用。如有疑問請洽系統管理員。"
-                }
-
-            # 登入成功 -> 簽發 Session Token (有效期 7 天)
             token = secrets.token_urlsafe(32)
             expires_at = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
                 "INSERT INTO sessions (token, username, role, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
                 (token, user["username"], user["role"], expires_at, now_str)
             )
-
-            # 記錄登入日誌 (使用者欄位優先寫入 Email)
+            user_email = user["email"] or user["username"]
             cursor.execute(
-                "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (user_email, user_email, user["display_name"], "LOGIN_SUCCESS", ip, user_agent, f"角色: {user['role']}", now_str)
+                """INSERT INTO audit_logs
+                   (username, email, display_name, department, action, ip_address, user_agent, details, timestamp)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (user_email, user_email, user["display_name"], user["department"] or "", "SET_PASSWORD_AND_LOGIN", ip, user_agent, "設定新密碼並完成開通登入", now_str)
             )
             conn.commit()
 
@@ -244,6 +289,163 @@ class AuthService:
                     "username": user["username"],
                     "email": user_email,
                     "display_name": user["display_name"],
+                    "department": user["department"] or "",
+                    "role": user["role"]
+                },
+                "message": "🎉 新密碼設定完成，已開通並登入系統！"
+            }
+
+    def get_pending_users(self) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT id, username, COALESCE(email, username) as email, display_name, department, role, status, is_active, created_at
+                FROM users
+                WHERE status IN ('pending', 'approved_wait_pw') OR is_active = 0
+                ORDER BY id DESC
+            """)
+            return [dict(r) for r in cursor.fetchall()]
+
+    def approve_user(self, identifier_or_id: Any, action: str, admin_name: str, ip: str = "", user_agent: str = "", wait_new_password: bool = True) -> Dict[str, Any]:
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT id, username, email, display_name, department, role FROM users
+                WHERE id = ? OR LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)
+            """, (identifier_or_id, str(identifier_or_id), str(identifier_or_id)))
+            target_user = cursor.fetchone()
+            if not target_user:
+                return {"success": False, "message": "查無此待審核使用者"}
+
+            user_email = target_user["email"] or target_user["username"]
+            dept = target_user["department"] or ""
+            if action == "approve":
+                new_status = "approved_wait_pw" if wait_new_password else "approved"
+                active_flag = 0 if wait_new_password else 1
+                cursor.execute(
+                    "UPDATE users SET is_active = ?, status = ?, reviewed_at = ? WHERE id = ?",
+                    (active_flag, new_status, now_str, target_user["id"])
+                )
+                cursor.execute(
+                    """INSERT INTO audit_logs
+                       (username, email, display_name, department, action, ip_address, user_agent, details, timestamp)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (user_email, user_email, target_user["display_name"], dept, "USER_APPROVED", ip, user_agent, f"管理者 {admin_name} 已通過核准（待設定新密碼）", now_str)
+                )
+                conn.commit()
+                from app.services.email_service import send_applicant_approved_email
+                send_applicant_approved_email(user_email, target_user["display_name"])
+                return {
+                    "success": True,
+                    "applicant_name": target_user["display_name"],
+                    "applicant_email": user_email,
+                    "department": dept,
+                    "message": f"已通過核准：{target_user['display_name']}（{user_email}），申請人可立即設定新密碼開通。"
+                }
+            else:
+                cursor.execute(
+                    "UPDATE users SET is_active = 0, status = 'rejected', reviewed_at = ? WHERE id = ?",
+                    (now_str, target_user["id"])
+                )
+                cursor.execute(
+                    """INSERT INTO audit_logs
+                       (username, email, display_name, department, action, ip_address, user_agent, details, timestamp)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (user_email, user_email, target_user["display_name"], dept, "USER_REJECTED", ip, user_agent, f"管理者 {admin_name} 已拒絕此帳號申請", now_str)
+                )
+                conn.commit()
+                return {
+                    "success": True,
+                    "applicant_name": target_user["display_name"],
+                    "applicant_email": user_email,
+                    "department": dept,
+                    "message": f"已拒絕帳號申請：{target_user['display_name']}（{user_email}）"
+                }
+
+    def login(self, identifier: str, password: str, ip: str, user_agent: str) -> Dict[str, Any]:
+        identifier = (identifier or "").strip()
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT * FROM users
+                WHERE LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)
+            """, (identifier, identifier))
+            user = cursor.fetchone()
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+            if not user:
+                cursor.execute(
+                    "INSERT INTO audit_logs (username, email, display_name, department, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (identifier or "未知Email", identifier or "未知Email", "未知人員", "", "LOGIN_FAILED", ip, user_agent, "帳號不存在", now_str)
+                )
+                conn.commit()
+                return {"success": False, "code": "NOT_FOUND", "message": "查無此 Email，請確認或先申請帳號"}
+
+            user_email = user["email"] or user["username"]
+            dept = user["department"] or ""
+            user_status = user["status"] if "status" in user.keys() else ("approved" if user["is_active"] == 1 else "pending")
+
+            # 先檢查審核狀態
+            if user_status == "pending":
+                cursor.execute(
+                    "INSERT INTO audit_logs (username, email, display_name, department, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (user_email, user_email, user["display_name"], dept, "LOGIN_BLOCKED", ip, user_agent, "審核中攔截", now_str)
+                )
+                conn.commit()
+                return {
+                    "success": False,
+                    "code": "PENDING",
+                    "message": "審核中：您的帳號申請正在等待管理者透過 Gmail 核通，通過後方可設定密碼登入。"
+                }
+
+            if user_status == "approved_wait_pw":
+                return {
+                    "success": False,
+                    "code": "NEED_SET_PASSWORD",
+                    "email": user_email,
+                    "display_name": user["display_name"],
+                    "message": "您的帳號已通過審核！請先設定您的新密碼即可開通使用。"
+                }
+
+            if user_status == "rejected":
+                return {
+                    "success": False,
+                    "code": "REJECTED",
+                    "message": "❌ 您的帳號申請已被管理者拒絕。如有疑問請聯繫系統管理員。"
+                }
+
+            # 驗證密碼
+            expected_hash = self._hash_password(password, user["salt"])
+            if user["password_hash"] != expected_hash:
+                cursor.execute(
+                    "INSERT INTO audit_logs (username, email, display_name, department, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (user_email, user_email, user["display_name"], dept, "LOGIN_FAILED", ip, user_agent, "密碼錯誤", now_str)
+                )
+                conn.commit()
+                return {"success": False, "code": "WRONG_PASSWORD", "message": "密碼錯誤，請確認後重試"}
+
+            token = secrets.token_urlsafe(32)
+            expires_at = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute(
+                "INSERT INTO sessions (token, username, role, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+                (token, user["username"], user["role"], expires_at, now_str)
+            )
+            cursor.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_str, user["id"]))
+            cursor.execute(
+                "INSERT INTO audit_logs (username, email, display_name, department, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (user_email, user_email, user["display_name"], dept, "LOGIN_SUCCESS", ip, user_agent, f"登入成功 ({dept})", now_str)
+            )
+            conn.commit()
+
+            return {
+                "success": True,
+                "token": token,
+                "user": {
+                    "username": user["username"],
+                    "email": user_email,
+                    "display_name": user["display_name"],
+                    "department": dept,
                     "role": user["role"]
                 }
             }
@@ -255,7 +457,7 @@ class AuthService:
             cursor = conn.cursor()
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute("""
-                SELECT s.token, s.username, s.role, u.display_name, COALESCE(u.email, u.username) as email, s.expires_at 
+                SELECT s.token, s.username, s.role, u.display_name, u.department, COALESCE(u.email, u.username) as email, s.expires_at
                 FROM sessions s
                 JOIN users u ON s.username = u.username
                 WHERE s.token = ? AND s.expires_at > ? AND u.is_active = 1
@@ -267,6 +469,7 @@ class AuthService:
                     "username": row["username"],
                     "email": row["email"],
                     "display_name": row["display_name"],
+                    "department": row["department"] or "",
                     "role": row["role"]
                 }
         return None
@@ -282,27 +485,63 @@ class AuthService:
             if user_info:
                 user_email = user_info.get("email") or user_info.get("username")
                 cursor.execute(
-                    "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (user_email, user_email, user_info["display_name"], "LOGOUT", ip, user_agent, "主動登出", now_str)
+                    "INSERT INTO audit_logs (username, email, display_name, department, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (user_email, user_email, user_info["display_name"], user_info.get("department", ""), "LOGOUT", ip, user_agent, "主動登出", now_str)
                 )
             conn.commit()
 
-    def log_action(self, username: str, display_name: str, action: str, ip: str, user_agent: str, details: str = "", email: str = ""):
+    def log_action(self, username: str, display_name: str, action: str, ip: str, user_agent: str, details: str = "", email: str = "", department: str = ""):
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         log_email = email or username or "未知Email"
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                "INSERT INTO audit_logs (username, email, display_name, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (log_email, log_email, display_name or "未具名", action, ip, user_agent, details, now_str)
+                "INSERT INTO audit_logs (username, email, display_name, department, action, ip_address, user_agent, details, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (log_email, log_email, display_name or "未具名", department or "", action, ip, user_agent, details, now_str)
             )
             conn.commit()
 
-    def get_audit_logs(self, limit: int = 150) -> List[Dict[str, Any]]:
+    def log_download(
+        self,
+        email: str,
+        display_name: str,
+        department: str,
+        case_name: str,
+        building_type: str,
+        filename: str = "",
+        equipment_summary: str = "",
+        ip_address: str = "",
+        user_agent: str = "",
+    ) -> Dict[str, Any]:
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """INSERT INTO download_logs
+                   (email, display_name, department, case_name, building_type, filename, equipment_summary, ip_address, timestamp)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (email, display_name, department, case_name, building_type, filename, equipment_summary, ip_address, now_str)
+            )
+            cursor.execute(
+                """INSERT INTO audit_logs
+                   (username, email, display_name, department, action, ip_address, user_agent, details, timestamp)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (email, email, display_name, department, "EXPORT_EXCEL", ip_address, user_agent, f"案名：{case_name}｜建物屬性：{building_type}｜檔名：{filename}", now_str)
+            )
+            conn.commit()
+        return {"success": True, "timestamp": now_str}
+
+    def get_download_logs(self, limit: int = 300) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM download_logs ORDER BY id DESC LIMIT ?", (limit,))
+            return [dict(r) for r in cursor.fetchall()]
+
+    def get_audit_logs(self, limit: int = 300) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
-                SELECT id, username, COALESCE(email, username) as email, display_name, action, ip_address, user_agent, details, timestamp
+                SELECT id, username, COALESCE(email, username) as email, display_name, department, action, ip_address, user_agent, details, timestamp
                 FROM audit_logs
                 ORDER BY id DESC
                 LIMIT ?
@@ -312,10 +551,14 @@ class AuthService:
     def list_users(self) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT id, username, COALESCE(email, username) as email, display_name, role, is_active, created_at FROM users ORDER BY id ASC")
+            cursor.execute("""
+                SELECT id, username, COALESCE(email, username) as email, display_name, department, role, status, is_active, reviewed_at, last_login_at, created_at
+                FROM users
+                ORDER BY id ASC
+            """)
             return [dict(r) for r in cursor.fetchall()]
 
-    def create_user(self, email_or_username: str, password: str, display_name: str, role: str) -> Dict[str, Any]:
+    def create_user(self, email_or_username: str, password: str, display_name: str, role: str, department: str = "") -> Dict[str, Any]:
         identifier = email_or_username.strip()
         if not identifier or not password:
             return {"success": False, "message": "Email 與密碼不能為空"}
@@ -323,13 +566,99 @@ class AuthService:
             cursor = conn.cursor()
             cursor.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)", (identifier, identifier))
             if cursor.fetchone():
-                return {"success": False, "message": "此 Email / 帳號已存在，請使用其他電子郵件"}
+                return {"success": False, "message": "此 Email / 帳號已存在"}
             salt = secrets.token_hex(8)
             pwd_hash = self._hash_password(password, salt)
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
-                "INSERT INTO users (username, email, password_hash, salt, display_name, role, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
-                (identifier, identifier, pwd_hash, salt, display_name or identifier, role or "engineer", now_str)
+                "INSERT INTO users (username, email, password_hash, salt, display_name, department, role, status, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?)",
+                (identifier, identifier, pwd_hash, salt, display_name or identifier, department, role or "engineer", now_str)
             )
             conn.commit()
             return {"success": True, "message": f"成功建立帳號：{identifier}"}
+
+    def export_admin_records_excel(self) -> bytes:
+        """匯出含「帳號權限清冊」、「登入紀錄」、「下載紀錄」三個分頁的 Excel 報表"""
+        wb = Workbook()
+        header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+        header_font = Font(color="FFFFFF", bold=True, name="Microsoft JhengHei")
+
+        def style_sheet(ws, headers, rows_data):
+            ws.append(headers)
+            for col_idx in range(1, len(headers) + 1):
+                cell = ws.cell(row=1, column=col_idx)
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+            for r in rows_data:
+                ws.append(r)
+            for col in ws.columns:
+                max_len = max((len(str(c.value or "")) for c in col), default=10)
+                ws.column_dimensions[col[0].column_letter].width = min(max_len * 1.4 + 4, 48)
+
+        # 分頁1：帳號權限清冊
+        ws_users = wb.active
+        ws_users.title = "帳號權限清冊"
+        status_map = {
+            "pending": "審核中",
+            "approved_wait_pw": "已核通(待設新密碼)",
+            "approved": "已開通",
+            "rejected": "已拒絕",
+        }
+        users = self.list_users()
+        user_rows = [
+            [
+                u.get("created_at", ""),
+                u.get("email", ""),
+                u.get("display_name", ""),
+                u.get("department", ""),
+                status_map.get(u.get("status", ""), u.get("status", "")),
+                u.get("reviewed_at", ""),
+                u.get("last_login_at", ""),
+            ]
+            for u in users
+        ]
+        style_sheet(ws_users, ["申請時間", "Email", "申請人姓名", "單位", "目前狀態", "審核時間", "最後登入時間"], user_rows)
+
+        # 分頁2：登入紀錄
+        ws_login = wb.create_sheet("登入紀錄")
+        logs = self.get_audit_logs(limit=1000)
+        login_actions = {"LOGIN_SUCCESS", "LOGIN_FAILED", "LOGIN_BLOCKED", "SET_PASSWORD_AND_LOGIN", "USER_APPLY", "USER_APPROVED", "USER_REJECTED", "LOGOUT"}
+        login_rows = [
+            [
+                l.get("id", ""),
+                l.get("timestamp", ""),
+                l.get("email", ""),
+                l.get("display_name", ""),
+                l.get("department", ""),
+                l.get("action", ""),
+                l.get("details", ""),
+                l.get("ip_address", ""),
+            ]
+            for l in logs if l.get("action") in login_actions
+        ]
+        style_sheet(ws_login, ["紀錄ID", "時間", "Email", "姓名", "單位", "動作類型", "結果明細", "來源IP"], login_rows)
+
+        # 分頁3：下載紀錄
+        ws_dl = wb.create_sheet("下載紀錄")
+        dls = self.get_download_logs(limit=1000)
+        dl_rows = [
+            [
+                d.get("id", ""),
+                d.get("timestamp", ""),
+                d.get("email", ""),
+                d.get("display_name", ""),
+                d.get("department", ""),
+                d.get("case_name", ""),
+                d.get("building_type", ""),
+                d.get("filename", ""),
+                d.get("equipment_summary", ""),
+                d.get("ip_address", ""),
+            ]
+            for d in dls
+        ]
+        style_sheet(ws_dl, ["下載ID", "下載時間", "Email", "下載人姓名", "單位", "案名", "建物屬性", "匯出檔名", "設備摘要", "來源IP"], dl_rows)
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
