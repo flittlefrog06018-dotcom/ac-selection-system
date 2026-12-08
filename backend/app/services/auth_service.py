@@ -3,7 +3,7 @@ import io
 import sqlite3
 import hashlib
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List
 from dotenv import load_dotenv
 from openpyxl import Workbook
@@ -17,6 +17,15 @@ DB_PATH = os.path.join(DB_DIR, "auth.db")
 
 ALLOWED_EMAIL_DOMAIN = "@hotaidev.com.tw"
 ADMIN_DEFAULT_PASSWORD = os.getenv("ADMIN_PASSWORD", "$0168daikin2026")
+TW_TZ = timezone(timedelta(hours=8))
+
+
+def _now_tw() -> datetime:
+    return datetime.now(TW_TZ)
+
+
+def _now_tw_str() -> str:
+    return _now_tw().strftime("%Y-%m-%d %H:%M:%S")
 
 
 class _PgCursorWrapper:
@@ -197,7 +206,7 @@ class AuthService:
                 ("flittlefrog06018@gmail.com", "flittlefrog06018@gmail.com", ADMIN_DEFAULT_PASSWORD, "系統管理員", "設計支援部", "admin"),
                 ("admin", "admin@daikin.com.tw", ADMIN_DEFAULT_PASSWORD, "系統管理員", "設計支援部", "admin"),
             ]
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
 
             for u, em, p, name, dept, role in default_users:
                 cursor.execute("SELECT id FROM users WHERE username = ? OR email = ?", (u, em))
@@ -240,7 +249,7 @@ class AuthService:
         if not dept_clean:
             return {"success": False, "message": "請選擇所屬單位"}
 
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -322,7 +331,7 @@ class AuthService:
         if not email_clean or not new_password or len(new_password) < 4:
             return {"success": False, "message": "請輸入至少 4 碼的新密碼"}
 
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -345,7 +354,7 @@ class AuthService:
             )
 
             token = secrets.token_urlsafe(32)
-            expires_at = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+            expires_at = (_now_tw() + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
                 "INSERT INTO sessions (token, username, role, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
                 (token, user["username"], user["role"], expires_at, now_str)
@@ -384,13 +393,20 @@ class AuthService:
             return [dict(r) for r in cursor.fetchall()]
 
     def approve_user(self, identifier_or_id: Any, action: str, admin_name: str, ip: str = "", user_agent: str = "", wait_new_password: bool = True) -> Dict[str, Any]:
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = _now_tw_str()
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
-                SELECT id, username, email, display_name, department, role FROM users
-                WHERE id = ? OR LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)
-            """, (identifier_or_id, str(identifier_or_id), str(identifier_or_id)))
+            ident_str = str(identifier_or_id).strip()
+            if isinstance(identifier_or_id, int) or ident_str.isdigit():
+                cursor.execute(
+                    "SELECT id, username, email, display_name, department, role FROM users WHERE id = ?",
+                    (int(ident_str),)
+                )
+            else:
+                cursor.execute(
+                    "SELECT id, username, email, display_name, department, role FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)",
+                    (ident_str, ident_str)
+                )
             target_user = cursor.fetchone()
             if not target_user:
                 return {"success": False, "message": "查無此待審核使用者"}
@@ -449,7 +465,7 @@ class AuthService:
                 WHERE LOWER(username) = LOWER(?) OR LOWER(COALESCE(email, '')) = LOWER(?)
             """, (identifier, identifier))
             user = cursor.fetchone()
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
 
             if not user:
                 cursor.execute(
@@ -503,7 +519,7 @@ class AuthService:
                 return {"success": False, "code": "WRONG_PASSWORD", "message": "密碼錯誤，請確認後重試"}
 
             token = secrets.token_urlsafe(32)
-            expires_at = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+            expires_at = (_now_tw() + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
                 "INSERT INTO sessions (token, username, role, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
                 (token, user["username"], user["role"], expires_at, now_str)
@@ -532,7 +548,7 @@ class AuthService:
             return None
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute("""
                 SELECT s.token, s.username, s.role, u.display_name, u.department, COALESCE(u.email, u.username) as email, s.expires_at
                 FROM sessions s
@@ -555,7 +571,7 @@ class AuthService:
         if not token:
             return
         user_info = self.verify_token(token)
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("DELETE FROM sessions WHERE token = ?", (token,))
@@ -568,7 +584,7 @@ class AuthService:
             conn.commit()
 
     def log_action(self, username: str, display_name: str, action: str, ip: str, user_agent: str, details: str = "", email: str = "", department: str = ""):
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
         log_email = email or username or "未知Email"
         with self._get_connection() as conn:
             cursor = conn.cursor()
@@ -601,7 +617,7 @@ class AuthService:
         ip_address: str = "",
         user_agent: str = "",
     ) -> Dict[str, Any]:
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -671,7 +687,7 @@ class AuthService:
                 return {"success": False, "message": "此 Email / 帳號已存在"}
             salt = secrets.token_hex(8)
             pwd_hash = self._hash_password(password, salt)
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
                 "INSERT INTO users (username, email, password_hash, salt, display_name, department, role, status, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?)",
                 (identifier, identifier, pwd_hash, salt, display_name or identifier, department, role or "engineer", now_str)
