@@ -6886,7 +6886,7 @@ function App() {
             borderRadius: '4px',
             fontWeight: 'bold'
           }}>
-            v2.29.0 (2026/10/26)
+            v2.32.0 (2026/12/09)
           </span>
           <span style={{ fontSize: '12px', color: '#64748b' }}>Backend: Connected</span>
         </div>
