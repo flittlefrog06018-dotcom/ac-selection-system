@@ -6463,7 +6463,7 @@ function App() {
                     background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px', padding: '2px 4px'
                   }}
                 >
-                  {showLoginPassword ? '🙈' : '👁️'}
+                  {showLoginPassword ? '👁️' : '🙈'}
                 </button>
               </div>
               <button
@@ -6592,7 +6592,7 @@ function App() {
                     background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px', padding: '2px 4px'
                   }}
                 >
-                  {showNewPassword ? '🙈' : '👁️'}
+                  {showNewPassword ? '👁️' : '🙈'}
                 </button>
               </div>
               <div style={{ fontSize: '11.5px', color: '#94a3b8', marginBottom: '12px' }}>
@@ -6619,7 +6619,7 @@ function App() {
                     background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px', padding: '2px 4px'
                   }}
                 >
-                  {showConfirmPassword ? '🙈' : '👁️'}
+                  {showConfirmPassword ? '👁️' : '🙈'}
                 </button>
               </div>
               <button
