@@ -1,5 +1,21 @@
 # 空調選機自動化系統 (AC Selection System) - 版本變更日誌
 
+## [v2.31.0] - 2026-12-08 23:24:00
+
+### ☁️ 雲端雙資料庫上線、橫綱Y系列修正、共用室外機快捷按鈕與完整下載明細
+- **雲端架構正式串接 (Vercel + Render + PostgreSQL)**：
+  - `auth_service.py` 支援 `DATABASE_URL` (PostgreSQL) 與本機 `SQLite` 自動切換，確保雲端重啟不遺失帳號與紀錄。
+  - `vercel.json` 設定 `/api/(.*)` 代理轉發至 `https://ac-selection-backend.onrender.com/api/$1`。
+  - `email_service.py` 改為背景執行緒非同步寄信；`requirements.txt` 補齊 `google-genai` 與 `psycopg2-binary`。
+- **橫綱Y系列室內機型號修正**：
+  - 依據 `EQUIPMENT_Data.xlsx` 補齊 `acConstants.js` `EQUIPMENT_DB["RA"]` 中 `橫綱Y系列` (`FTXM22YVLT` ~ `FTXM71YVLT`) 7 筆機型與規格定價。
+- **下載紀錄升級（方案 B，維持 3 分頁）**：
+  - 分頁 3 `下載紀錄` 完整記錄 `選用系統`、`選用系列別`、`室內機/室外機/控制元件/全熱交換器` 型號與數量，並於資料庫留存結構化 `equipment_json`。
+- **介面與權限微調**：
+  - 右鍵「將勾選空間併入同一台室外機」改為「共用室外機」，並於「室外機型式/電源」右手邊新增「🔗 共用室外機」快捷按鈕。
+  - 申請單位選單新增「設計支援部」，預設管理者密碼更新為 `$0168daikin2026`。
+  - 修復行動版抽屜 JSX 結尾標籤遺漏問題。
+
 ## [v2.30.0] - 2026-12-04 00:25:00
 
 ### 🔐 公司帳號權限登入、Gmail 一鍵審核與下載紀錄追蹤系統
