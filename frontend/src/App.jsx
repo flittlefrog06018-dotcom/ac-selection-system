@@ -608,8 +608,13 @@ function App() {
   // 核通後設定新密碼並開通
   const handleSetNewPasswordSubmit = async (e) => {
     if (e) e.preventDefault();
-    if (!newPasswordForm.password || newPasswordForm.password.length < 4) {
-      setLoginError("新密碼至少需 4 個字元");
+    const pw = newPasswordForm.password || "";
+    if (pw.length < 8) {
+      setLoginError("新密碼長度至少需 8 位字元");
+      return;
+    }
+    if (!/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[0-9]/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+      setLoginError("新密碼須同時包含：英文大寫、英文小寫、數字及特殊符號");
       return;
     }
     if (newPasswordForm.password !== newPasswordForm.confirmPassword) {
@@ -6551,16 +6556,34 @@ function App() {
                 ✅ 帳號 <b>{newPasswordForm.email}</b> 已通過審核！請設定您的新密碼以完成開通。
               </div>
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
-                設定新密碼（至少 4 碼）
+                設定新密碼（至少 8 碼）
               </label>
               <input
                 type="password"
-                placeholder="請輸入新密碼"
+                placeholder="須含大小寫英文、數字及特殊符號"
                 value={newPasswordForm.password}
                 onChange={(e) => setNewPasswordForm(prev => ({ ...prev, password: e.target.value }))}
                 style={inputStyle}
                 required
               />
+              {/* 密碼強度即時檢核清單 */}
+              <div style={{
+                display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 8px',
+                backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px',
+                padding: '8px 10px', marginBottom: '12px', fontSize: '11.5px'
+              }}>
+                {[
+                  { ok: (newPasswordForm.password || '').length >= 8, label: '至少 8 位字元' },
+                  { ok: /[A-Z]/.test(newPasswordForm.password || ''), label: '英文大寫 (A-Z)' },
+                  { ok: /[a-z]/.test(newPasswordForm.password || ''), label: '英文小寫 (a-z)' },
+                  { ok: /[0-9]/.test(newPasswordForm.password || ''), label: '數字 (0-9)' },
+                  { ok: /[^A-Za-z0-9]/.test(newPasswordForm.password || ''), label: '特殊符號 (!@#$...)' },
+                ].map((rule, idx) => (
+                  <div key={idx} style={{ color: rule.ok ? '#34d399' : '#94a3b8', fontWeight: rule.ok ? 'bold' : 'normal' }}>
+                    {rule.ok ? '✔' : '○'} {rule.label}
+                  </div>
+                ))}
+              </div>
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
                 再次確認新密碼
               </label>

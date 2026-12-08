@@ -1,5 +1,6 @@
 import os
 import io
+import re
 import sqlite3
 import hashlib
 import secrets
@@ -328,8 +329,11 @@ class AuthService:
 
     def set_new_password(self, email: str, new_password: str, ip: str = "", user_agent: str = "") -> Dict[str, Any]:
         email_clean = (email or "").strip().lower()
-        if not email_clean or not new_password or len(new_password) < 4:
-            return {"success": False, "message": "請輸入至少 4 碼的新密碼"}
+        pw = new_password or ""
+        if not email_clean or len(pw) < 8:
+            return {"success": False, "message": "新密碼長度至少需 8 個字元"}
+        if not re.search(r"[A-Z]", pw) or not re.search(r"[a-z]", pw) or not re.search(r"[0-9]", pw) or not re.search(r"[^A-Za-z0-9]", pw):
+            return {"success": False, "message": "新密碼須同時包含：英文大寫、英文小寫、數字及特殊符號"}
 
         now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
         with self._get_connection() as conn:
