@@ -325,6 +325,55 @@ export const EQUIPMENT_DB = {
       "price": 0.0
     },
     {
+      "model": "FTXM22YVLT",
+      "cap": 2.2,
+      "series": "橫綱Y系列",
+      "unit_type": "壁掛式",
+      "price": 17280.0
+    },
+    {
+      "model": "FTXM28YVLT",
+      "cap": 2.8,
+      "series": "橫綱Y系列",
+      "unit_type": "壁掛式",
+      "price": 19080.0
+    },
+    {
+      "model": "FTXM36YVLT",
+      "cap": 3.5,
+      "series": "橫綱Y系列",
+      "unit_type": "壁掛式",
+      "price": 22080.0
+    },
+    {
+      "model": "FTXM41YVLT",
+      "cap": 4.1,
+      "series": "橫綱Y系列",
+      "unit_type": "壁掛式",
+      "price": 24380.0
+    },
+    {
+      "model": "FTXM50YVLT",
+      "cap": 5.0,
+      "series": "橫綱Y系列",
+      "unit_type": "壁掛式",
+      "price": 27720.0
+    },
+    {
+      "model": "FTXM60YVLT",
+      "cap": 6.3,
+      "series": "橫綱Y系列",
+      "unit_type": "壁掛式",
+      "price": 30220.0
+    },
+    {
+      "model": "FTXM71YVLT",
+      "cap": 7.2,
+      "series": "橫綱Y系列",
+      "unit_type": "壁掛式",
+      "price": 33520.0
+    },
+    {
       "model": "FTXM22ZVLT",
       "cap": 2.2,
       "series": "橫綱Z系列",

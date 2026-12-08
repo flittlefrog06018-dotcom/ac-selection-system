@@ -10,6 +10,7 @@ import {
 } from './utils/projectStorage';
 // 🎯 單位下拉選單 (21 個單位) & 建物屬性下拉選單 (9 類)
 const DEPARTMENT_OPTIONS = [
+  '設計支援部',
   '北一分公司', '北二分公司', '北三分公司', '基隆分公司',
   '宜蘭分公司', '花蓮分公司', '桃園分公司', '新竹分公司',
   '中一分公司', '中二分公司', '雲嘉分公司', '台南分公司',
@@ -72,12 +73,12 @@ const ACCESSORY_PRICE_MAP = {
 const getIndoorBranchPipeSize = (modelStr, systemType) => {
   const mUpper = (modelStr || "").trim().toUpperCase();
   const sysUpper = (systemType || "").trim().toUpperCase();
-  
+
   // 1. SA 商用系統
   if (sysUpper === 'SA' || mUpper.startsWith('FBA') || mUpper.startsWith('FCA') || mUpper.startsWith('FHQ') || mUpper.startsWith('FAA') || mUpper.startsWith('FFA')) {
     return 'Ø9.5 / Ø15.9';
   }
-  
+
   // 2. VRV 系統 (FX 系列)：依據表 5 室內機分支管選用表
   if (mUpper.startsWith('FX') || sysUpper === 'VRV') {
     const match = mUpper.match(/FX[A-Z]*?(\d+)/) || mUpper.match(/(\d+)/);
@@ -233,7 +234,7 @@ export const getIndoorModelClass = (modelStr, capKw) => {
 export const isOutdoorModelCompatibleWithIndoors = (outdoorModel, spacesList) => {
   if (!outdoorModel || !spacesList || spacesList.length === 0) return true;
   const m = outdoorModel.toUpperCase();
-  
+
   // 🎯 核心原則：先優先判別同一套系統的空間數量 (室內機台數限制)
   const totalUnits = spacesList.reduce((acc, sp) => acc + (parseInt(sp.unit_count) || 1), 0);
   if (m.startsWith('2MXM') || m.startsWith('2MXP')) {
@@ -245,7 +246,7 @@ export const isOutdoorModelCompatibleWithIndoors = (outdoorModel, spacesList) =>
   } else if (m.startsWith('5MXM')) {
     if (totalUnits > 5 || totalUnits < 2) return false;
   }
-  
+
   const indoorItems = spacesList.map(sp => {
     const cap = parseFloat(sp.cap_kw || lookupModelCapKw(sp.best_match_model)) || 0;
     const model = (sp.best_match_model || '').toUpperCase();
@@ -647,7 +648,7 @@ function App() {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ token })
-      }).catch(() => {});
+      }).catch(() => { });
     }
     localStorage.removeItem("ac_auth_token");
     localStorage.removeItem("ac_auth_user");
@@ -723,7 +724,7 @@ function App() {
       if (data.status === "success" || data.success) {
         setAuditLogs(data.logs || []);
       }
-      
+
       const usersRes = await fetch("/api/admin/users", {
         headers: { "Authorization": `Bearer ${authToken}` }
       });
@@ -848,7 +849,7 @@ function App() {
   const handleSendCopilot = async (questionText) => {
     const query = (questionText || copilotInput).trim();
     if (!query || copilotLoading) return;
-    
+
     const userMsg = {
       sender: "user",
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -1197,11 +1198,11 @@ function App() {
   useEffect(() => {
     const hasVrv = (rows && rows.length > 0)
       ? rows.some(r => {
-          const sys = (r.system_type || '').toUpperCase();
-          if (sys === 'VRV') return true;
-          if (!sys && (r.best_match_model?.startsWith('FX') || fastSystem === 'VRV')) return true;
-          return false;
-        }) || (outdoorGroups && outdoorGroups.some(g => (g.system_type || '').toUpperCase() === 'VRV'))
+        const sys = (r.system_type || '').toUpperCase();
+        if (sys === 'VRV') return true;
+        if (!sys && (r.best_match_model?.startsWith('FX') || fastSystem === 'VRV')) return true;
+        return false;
+      }) || (outdoorGroups && outdoorGroups.some(g => (g.system_type || '').toUpperCase() === 'VRV'))
       : (fastSystem === 'VRV');
 
     if ((currentStep < 5 || !hasVrv) && activeTableTab === 'piping') {
@@ -1702,8 +1703,8 @@ function App() {
 
         // 2. 下一步：在符合空間數量的候選機中，依照冷房能力與相容性挑選合適的容量
         const candidatesPool = unitFilteredCandidates.length > 0 ? unitFilteredCandidates : sortedCandidates;
-        const capableCandidates = candidatesPool.filter(m => 
-          getMaxConnectableCapKw(m.model, m.cap_kw) >= chunkIndoorKwSum && 
+        const capableCandidates = candidatesPool.filter(m =>
+          getMaxConnectableCapKw(m.model, m.cap_kw) >= chunkIndoorKwSum &&
           isOutdoorModelCompatibleWithIndoors(m.model, chunkSpaces)
         );
 
@@ -1930,9 +1931,9 @@ function App() {
           if (matched && (matched.model !== g.outdoor_model || gPower !== g.power_supply || gOutType !== g.outdoor_type)) {
             hasGroupChange = true;
             const outPrice = lookupOutdoorPrice(matched.model);
-            nextRows = nextRows.map(r => r.outdoorGroupId === g.id ? { 
-              ...r, 
-              outdoor_model: matched.model, 
+            nextRows = nextRows.map(r => r.outdoorGroupId === g.id ? {
+              ...r,
+              outdoor_model: matched.model,
               outdoor_price: outPrice,
               power_supply: gPower,
               outdoor_type: gOutType
@@ -1960,7 +1961,7 @@ function App() {
 
       // 未進行手動拆分或存在未成組 VRV 時，執行預設的智慧自動配對（確保 VRV 室內機自動歸入同一套系統）
       const { updatedRows, groups } = autoGroupAllRows(rows, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
-      
+
       // 🎯 核心：若既有群組中使用者已手動選定型號且該型號符合新電源規格，才繼承該選定型號；否則自動採用新電源匹配結果
       const preservedGroups = groups.map((newG, idx) => {
         const existing = outdoorGroups.find(og => og.id === newG.id) || outdoorGroups[idx];
@@ -2097,8 +2098,8 @@ function App() {
       setRows(newRows);
     }
 
-    const labelText = removedNames.length === 1 
-      ? `「${removedNames[0]}」` 
+    const labelText = removedNames.length === 1
+      ? `「${removedNames[0]}」`
       : `${removedNames.length} 間空間 (${removedNames.slice(0, 3).join('、')}${removedNames.length > 3 ? '…' : ''})`;
     toast.success(`🗑️ 已成功移除空間：${labelText}`);
   };
@@ -2162,8 +2163,8 @@ function App() {
         const pool = unitFiltered.length > 0 ? unitFiltered : sorted;
 
         // 2. 下一步：在符合空間數量的候選機中，依照冷房能力與相容性挑選合適的容量
-        const capableCandidates = pool.filter(m => 
-          getMaxConnectableCapKw(m.model, m.cap_kw) >= sumKw && 
+        const capableCandidates = pool.filter(m =>
+          getMaxConnectableCapKw(m.model, m.cap_kw) >= sumKw &&
           isOutdoorModelCompatibleWithIndoors(m.model, spacesList)
         );
         if (capableCandidates.length > 0) {
@@ -3940,8 +3941,8 @@ function App() {
         // 🎯 智慧文字與 OCR 辨識備援：動態自圖紙 (PDF 文字流與影像 OCR) 解析文字標籤與面積數值
         let dynamicTextSpaces = [];
         const activeFile = file || targetFile;
-        const isPdf = (activeFile && activeFile.type === "application/pdf") || 
-                      (activeFile && activeFile.name && activeFile.name.toLowerCase().endsWith(".pdf"));
+        const isPdf = (activeFile && activeFile.type === "application/pdf") ||
+          (activeFile && activeFile.name && activeFile.name.toLowerCase().endsWith(".pdf"));
         if (isPdf) {
           try {
             dynamicTextSpaces = await extractSpacesFromPdfFile(activeFile);
@@ -3949,7 +3950,7 @@ function App() {
             console.warn("PDF extraction error:", pdfErr);
           }
         }
-        
+
         if (!dynamicTextSpaces || dynamicTextSpaces.length === 0) {
           try {
             dynamicTextSpaces = await extractSpacesFromImageFile(activeFile);
@@ -4224,7 +4225,7 @@ function App() {
     if ((row.system_type === 'SA' || row.system_type === 'RA') && !row.outdoorGroupId && field !== 'outdoor_model' && !row.isCustomOutdoor) {
       const isSASys = row.system_type === 'SA';
       const is140 = isSASys && ((row.best_match_model && row.best_match_model.includes('140')) || (row.outdoor_model && row.outdoor_model.includes('140')));
-      
+
       // 🎯 SA 商用規定：僅 140 級才提供 3 種電源；71/100/125 固定為 1φ, 220V, 60Hz
       if (isSASys && !is140) {
         row.power_supply = '1φ, 220V, 60Hz';
@@ -4921,7 +4922,7 @@ function App() {
           const rCell3 = wsQuote.getCell(currRow, 3); rCell3.value = it.name; rCell3.alignment = { horizontal: "left", vertical: "middle" };
           const rCell4 = wsQuote.getCell(currRow, 4); rCell4.value = it.qty; rCell4.alignment = { horizontal: "center", vertical: "middle" };
           const rCell5 = wsQuote.getCell(currRow, 5); rCell5.value = it.unit; rCell5.alignment = { horizontal: "center", vertical: "middle" };
-          
+
           const rCell6 = wsQuote.getCell(currRow, 6);
           if (it.unit_price !== null && it.unit_price !== undefined) rCell6.value = it.unit_price;
           rCell6.numFmt = "#,##0";
@@ -5047,7 +5048,7 @@ function App() {
           const rCell3 = wsQuote.getCell(currRow, 3); rCell3.value = it.name; rCell3.alignment = { horizontal: "left", vertical: "middle" };
           const rCell4 = wsQuote.getCell(currRow, 4); rCell4.value = it.qty; rCell4.alignment = { horizontal: "center", vertical: "middle" };
           const rCell5 = wsQuote.getCell(currRow, 5); rCell5.value = it.unit; rCell5.alignment = { horizontal: "center", vertical: "middle" };
-          
+
           const rCell6 = wsQuote.getCell(currRow, 6);
           if (it.unit_price !== null && it.unit_price !== undefined) rCell6.value = it.unit_price;
           rCell6.numFmt = "#,##0";
@@ -5430,7 +5431,7 @@ function App() {
       const isModbus = (selectedControllers || []).includes("DTA116A51");
       const maxInPerPort = isModbus ? 16 : 64;
       const maxOutPerPort = isModbus ? 2 : 10;
-      
+
       const vrvOutItems = Object.entries(outCounts).filter(([m]) => {
         const u = m.toUpperCase();
         return u.includes("VRV") || u.startsWith("RXQ") || u.startsWith("RXY") || u.startsWith("RSUY");
@@ -6657,9 +6658,9 @@ function App() {
   };
 
   // 🎯 判斷是否有空間面積 >= 30m² 或已拆分空間，動態決定是否開啟獨立拆分欄位
-  const hasSplitEligibleSpace = rows.some(r => 
-    (parseFloat(r.area_m2) >= 30) || 
-    (r.space_name && (r.space_name.includes('客餐廳') || r.space_name.includes('開放'))) || 
+  const hasSplitEligibleSpace = rows.some(r =>
+    (parseFloat(r.area_m2) >= 30) ||
+    (r.space_name && (r.space_name.includes('客餐廳') || r.space_name.includes('開放'))) ||
     Boolean(r.splitGroupId)
   );
   const splitColWidth = hasSplitEligibleSpace ? 62 : 0;
@@ -7069,3676 +7070,3703 @@ function App() {
               boxSizing: 'border-box',
               overflow: 'hidden'
             }}>
-                <div className="floorplan-top-toolbar" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px', flexShrink: 0 }}>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <div className="floorplan-top-toolbar" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    onClick={() => setIsSidebarCollapsed(true)}
+                    style={{
+                      backgroundColor: '#1e293b',
+                      color: '#f59e0b',
+                      border: '1.5px solid #f59e0b',
+                      padding: isCompactWindow ? '3px 8px' : '6px 12px',
+                      borderRadius: tbRadius,
+                      fontSize: tbFontSize,
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="點擊收折圖面視窗，讓右側配對表格擴展至全螢幕"
+                  >
+                    ◀ 收折圖面
+                  </button>
+                  <button
+                    onClick={triggerFileSelect}
+                    style={{
+                      backgroundColor: '#334155',
+                      color: '#38bdf8',
+                      border: '1.5px solid #475569',
+                      padding: isCompactWindow ? '3px 8px' : '6px 12px',
+                      borderRadius: tbRadius,
+                      fontSize: tbFontSize,
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      transition: 'all 0.2s ease'
+                    }}
+                  >
+                    📁 更換圖檔
+                  </button>
+
+                  {/* 🎯 縮放控制群組：放大、縮小、1:1 復位 */}
+                  <div style={{ display: 'inline-flex', alignItems: 'center', backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: tbRadius, overflow: 'hidden' }}>
                     <button
                       type="button"
-                      onClick={() => setIsSidebarCollapsed(true)}
+                      onClick={() => setScale(prev => Math.min(5, parseFloat((prev + 0.2).toFixed(2))))}
                       style={{
-                        backgroundColor: '#1e293b',
-                        color: '#f59e0b',
-                        border: '1.5px solid #f59e0b',
-                        padding: isCompactWindow ? '3px 8px' : '6px 12px',
-                        borderRadius: tbRadius,
-                        fontSize: tbFontSize,
+                        backgroundColor: 'transparent',
+                        color: '#38bdf8',
+                        border: 'none',
+                        padding: isCompactWindow ? '3px 6px' : '5px 8px',
                         cursor: 'pointer',
                         fontWeight: 'bold',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        transition: 'all 0.2s ease'
+                        fontSize: tbFontSize,
                       }}
-                      title="點擊收折圖面視窗，讓右側配對表格擴展至全螢幕"
+                      title="放大圖面 (或滾動滑鼠滾輪向上)"
                     >
-                      ◀ 收折圖面
+                      🔍+
                     </button>
                     <button
-                      onClick={triggerFileSelect}
+                      type="button"
+                      onClick={() => setScale(prev => Math.max(0.5, parseFloat((prev - 0.2).toFixed(2))))}
                       style={{
-                        backgroundColor: '#334155',
+                        backgroundColor: 'transparent',
                         color: '#38bdf8',
-                        border: '1.5px solid #475569',
-                        padding: isCompactWindow ? '3px 8px' : '6px 12px',
-                        borderRadius: tbRadius,
-                        fontSize: tbFontSize,
+                        border: 'none',
+                        borderLeft: '1px solid #334155',
+                        borderRight: '1px solid #334155',
+                        padding: isCompactWindow ? '3px 6px' : '5px 8px',
                         cursor: 'pointer',
                         fontWeight: 'bold',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        transition: 'all 0.2s ease'
+                        fontSize: tbFontSize,
                       }}
+                      title="縮小圖面 (或滾動滑鼠滾輪向下)"
                     >
-                      📁 更換圖檔
+                      🔍-
                     </button>
-
-                    {/* 🎯 縮放控制群組：放大、縮小、1:1 復位 */}
-                    <div style={{ display: 'inline-flex', alignItems: 'center', backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: tbRadius, overflow: 'hidden' }}>
-                      <button
-                        type="button"
-                        onClick={() => setScale(prev => Math.min(5, parseFloat((prev + 0.2).toFixed(2))))}
-                        style={{
-                          backgroundColor: 'transparent',
-                          color: '#38bdf8',
-                          border: 'none',
-                          padding: isCompactWindow ? '3px 6px' : '5px 8px',
-                          cursor: 'pointer',
-                          fontWeight: 'bold',
-                          fontSize: tbFontSize,
-                        }}
-                        title="放大圖面 (或滾動滑鼠滾輪向上)"
-                      >
-                        🔍+
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setScale(prev => Math.max(0.5, parseFloat((prev - 0.2).toFixed(2))))}
-                        style={{
-                          backgroundColor: 'transparent',
-                          color: '#38bdf8',
-                          border: 'none',
-                          borderLeft: '1px solid #334155',
-                          borderRight: '1px solid #334155',
-                          padding: isCompactWindow ? '3px 6px' : '5px 8px',
-                          cursor: 'pointer',
-                          fontWeight: 'bold',
-                          fontSize: tbFontSize,
-                        }}
-                        title="縮小圖面 (或滾動滑鼠滾輪向下)"
-                      >
-                        🔍-
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setScale(1);
-                          setPosition({ x: 0, y: 0 });
-                          syncSize();
-                        }}
-                        style={{
-                          backgroundColor: 'transparent',
-                          color: '#94a3b8',
-                          border: 'none',
-                          padding: isCompactWindow ? '3px 6px' : '5px 8px',
-                          cursor: 'pointer',
-                          fontWeight: 'bold',
-                          fontSize: isCompactWindow ? '10.5px' : '12px',
-                        }}
-                        title="還原縮放比例至 100% 居中"
-                      >
-                        {Math.round(scale * 100)}% 🎯
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScale(1);
+                        setPosition({ x: 0, y: 0 });
+                        syncSize();
+                      }}
+                      style={{
+                        backgroundColor: 'transparent',
+                        color: '#94a3b8',
+                        border: 'none',
+                        padding: isCompactWindow ? '3px 6px' : '5px 8px',
+                        cursor: 'pointer',
+                        fontWeight: 'bold',
+                        fontSize: isCompactWindow ? '10.5px' : '12px',
+                      }}
+                      title="還原縮放比例至 100% 居中"
+                    >
+                      {Math.round(scale * 100)}% 🎯
+                    </button>
                   </div>
                 </div>
+              </div>
 
-                {/* 📐 圖面編輯工具列 (實時圖面比對核對視窗縮小至450px時縮小70%，更換圖面回到Step 1時放大) */}
-                <div className="floorplan-tool-row" style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: '6px',
-                  marginBottom: '10px',
-                  padding: isCompactWindow ? '4px 8px' : '6px 10px',
-                  backgroundColor: '#0f172a',
-                  borderRadius: '6px',
-                  border: '1px solid #1e293b'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: tbGap, flexWrap: 'wrap' }}>
-                    {/* 1.📏 參考尺寸 (選定為 翡翠綠 #059669 / #34d399 光暈) */}
+              {/* 📐 圖面編輯工具列 (實時圖面比對核對視窗縮小至450px時縮小70%，更換圖面回到Step 1時放大) */}
+              <div className="floorplan-tool-row" style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '6px',
+                marginBottom: '10px',
+                padding: isCompactWindow ? '4px 8px' : '6px 10px',
+                backgroundColor: '#0f172a',
+                borderRadius: '6px',
+                border: '1px solid #1e293b'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: tbGap, flexWrap: 'wrap' }}>
+                  {/* 1.📏 參考尺寸 (選定為 翡翠綠 #059669 / #34d399 光暈) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawToolMode('scale');
+                      setScalePoints([]);
+                      setRectStart(null);
+                      setRectCurrent(null);
+                      toast.info("📏 請在圖面上【點選兩點】或【拖曳拉線】標定已知長度的基準線 (例如門寬 90cm)！");
+                    }}
+                    style={{
+                      backgroundColor: drawToolMode === 'scale' ? '#059669' : '#1e293b',
+                      color: drawToolMode === 'scale' ? '#ffffff' : '#34d399',
+                      border: drawToolMode === 'scale' ? '2px solid #34d399' : '1px solid #064e3b',
+                      boxShadow: drawToolMode === 'scale' ? '0 0 16px rgba(52, 211, 153, 0.75)' : 'none',
+                      padding: tbPadding,
+                      borderRadius: tbRadius,
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: tbFontSize,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="標定門寬或基準長度以計算每像素實際比例"
+                  >
+                    1.📏 參考尺寸
+                  </button>
+
+                  {/* 2.🪣 漆桶發散 (選定為 暖橘色 #ea580c / #fb923c 光暈) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawToolMode('bucket');
+                      toast.info("🪣 請點選圖面上空間內部，系統將無視家具線條自動辨識邊界並填滿！");
+                    }}
+                    style={{
+                      backgroundColor: drawToolMode === 'bucket' ? '#ea580c' : '#1e293b',
+                      color: drawToolMode === 'bucket' ? '#ffffff' : '#fb923c',
+                      border: drawToolMode === 'bucket' ? '2px solid #fb923c' : '1px solid #7c2d12',
+                      boxShadow: drawToolMode === 'bucket' ? '0 0 16px rgba(251, 146, 60, 0.75)' : 'none',
+                      padding: tbPadding,
+                      borderRadius: tbRadius,
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: tbFontSize,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="無視家具內部線條，快速填滿空間邊界 (可按 X 鍵快速切換)"
+                  >
+                    2.🪣 填滿空間
+                  </button>
+
+                  {/* 3.🟩 矩形拉框 (選定為 湛藍色 #0284c7 / #38bdf8 光暈) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawToolMode('rect');
+                      toast.info("🟩 請在圖面上按住滑鼠左鍵【拖曳】拉出矩形框選空間！");
+                    }}
+                    style={{
+                      backgroundColor: drawToolMode === 'rect' ? '#0284c7' : '#1e293b',
+                      color: drawToolMode === 'rect' ? '#ffffff' : '#38bdf8',
+                      border: drawToolMode === 'rect' ? '2px solid #38bdf8' : '1px solid #075985',
+                      boxShadow: drawToolMode === 'rect' ? '0 0 16px rgba(56, 189, 248, 0.75)' : 'none',
+                      padding: tbPadding,
+                      borderRadius: tbRadius,
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: tbFontSize,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="按住滑鼠左鍵拖曳劃出矩形空間 (可按 X 鍵快速切換)"
+                  >
+                    3.🟩 矩形拉框
+                  </button>
+
+                  {/* 4.🔺 多邊形 PLine (選定為 紫羅蘭色 #7c3aed / #c084fc 光暈) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawToolMode('pline');
+                      setPlinePoints([]);
+                      toast.info("🔺 請依次點選多邊形各頂點，點完按 [C 鍵] 或點擊 [閉合多邊形] 即可完成！");
+                    }}
+                    style={{
+                      backgroundColor: drawToolMode === 'pline' ? '#7c3aed' : '#1e293b',
+                      color: drawToolMode === 'pline' ? '#ffffff' : '#c084fc',
+                      border: drawToolMode === 'pline' ? '2px solid #c084fc' : '1px solid #581c87',
+                      boxShadow: drawToolMode === 'pline' ? '0 0 16px rgba(192, 132, 252, 0.75)' : 'none',
+                      padding: tbPadding,
+                      borderRadius: tbRadius,
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: tbFontSize,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="依次點選多邊形各轉角頂點 (可按 X 鍵快速切換)"
+                  >
+                    4.🔺 多邊形 PLine
+                  </button>
+
+                  {/* 當在多邊形模式且已有3點以上時，快速提示閉合按鈕 */}
+                  {drawToolMode === 'pline' && plinePoints.length >= 3 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setDrawToolMode('scale');
-                        setScalePoints([]);
-                        setRectStart(null);
-                        setRectCurrent(null);
-                        toast.info("📏 請在圖面上【點選兩點】或【拖曳拉線】標定已知長度的基準線 (例如門寬 90cm)！");
-                      }}
+                      onClick={() => handleFinishPline(plinePoints)}
                       style={{
-                        backgroundColor: drawToolMode === 'scale' ? '#059669' : '#1e293b',
-                        color: drawToolMode === 'scale' ? '#ffffff' : '#34d399',
-                        border: drawToolMode === 'scale' ? '2px solid #34d399' : '1px solid #064e3b',
-                        boxShadow: drawToolMode === 'scale' ? '0 0 16px rgba(52, 211, 153, 0.75)' : 'none',
-                        padding: tbPadding,
-                        borderRadius: tbRadius,
-                        cursor: 'pointer',
-                        fontWeight: 'bold',
-                        fontSize: tbFontSize,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        transition: 'all 0.2s ease'
-                      }}
-                      title="標定門寬或基準長度以計算每像素實際比例"
-                    >
-                      1.📏 參考尺寸
-                    </button>
-
-                    {/* 2.🪣 漆桶發散 (選定為 暖橘色 #ea580c / #fb923c 光暈) */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDrawToolMode('bucket');
-                        toast.info("🪣 請點選圖面上空間內部，系統將無視家具線條自動辨識邊界並填滿！");
-                      }}
-                      style={{
-                        backgroundColor: drawToolMode === 'bucket' ? '#ea580c' : '#1e293b',
-                        color: drawToolMode === 'bucket' ? '#ffffff' : '#fb923c',
-                        border: drawToolMode === 'bucket' ? '2px solid #fb923c' : '1px solid #7c2d12',
-                        boxShadow: drawToolMode === 'bucket' ? '0 0 16px rgba(251, 146, 60, 0.75)' : 'none',
-                        padding: tbPadding,
-                        borderRadius: tbRadius,
-                        cursor: 'pointer',
-                        fontWeight: 'bold',
-                        fontSize: tbFontSize,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        transition: 'all 0.2s ease'
-                      }}
-                      title="無視家具內部線條，快速填滿空間邊界 (可按 X 鍵快速切換)"
-                    >
-                      2.🪣 填滿空間
-                    </button>
-
-                    {/* 3.🟩 矩形拉框 (選定為 湛藍色 #0284c7 / #38bdf8 光暈) */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDrawToolMode('rect');
-                        toast.info("🟩 請在圖面上按住滑鼠左鍵【拖曳】拉出矩形框選空間！");
-                      }}
-                      style={{
-                        backgroundColor: drawToolMode === 'rect' ? '#0284c7' : '#1e293b',
-                        color: drawToolMode === 'rect' ? '#ffffff' : '#38bdf8',
-                        border: drawToolMode === 'rect' ? '2px solid #38bdf8' : '1px solid #075985',
-                        boxShadow: drawToolMode === 'rect' ? '0 0 16px rgba(56, 189, 248, 0.75)' : 'none',
-                        padding: tbPadding,
-                        borderRadius: tbRadius,
-                        cursor: 'pointer',
-                        fontWeight: 'bold',
-                        fontSize: tbFontSize,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        transition: 'all 0.2s ease'
-                      }}
-                      title="按住滑鼠左鍵拖曳劃出矩形空間 (可按 X 鍵快速切換)"
-                    >
-                      3.🟩 矩形拉框
-                    </button>
-
-                    {/* 4.🔺 多邊形 PLine (選定為 紫羅蘭色 #7c3aed / #c084fc 光暈) */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDrawToolMode('pline');
-                        setPlinePoints([]);
-                        toast.info("🔺 請依次點選多邊形各頂點，點完按 [C 鍵] 或點擊 [閉合多邊形] 即可完成！");
-                      }}
-                      style={{
-                        backgroundColor: drawToolMode === 'pline' ? '#7c3aed' : '#1e293b',
-                        color: drawToolMode === 'pline' ? '#ffffff' : '#c084fc',
-                        border: drawToolMode === 'pline' ? '2px solid #c084fc' : '1px solid #581c87',
-                        boxShadow: drawToolMode === 'pline' ? '0 0 16px rgba(192, 132, 252, 0.75)' : 'none',
-                        padding: tbPadding,
-                        borderRadius: tbRadius,
-                        cursor: 'pointer',
-                        fontWeight: 'bold',
-                        fontSize: tbFontSize,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        transition: 'all 0.2s ease'
-                      }}
-                      title="依次點選多邊形各轉角頂點 (可按 X 鍵快速切換)"
-                    >
-                      4.🔺 多邊形 PLine
-                    </button>
-
-                    {/* 當在多邊形模式且已有3點以上時，快速提示閉合按鈕 */}
-                    {drawToolMode === 'pline' && plinePoints.length >= 3 && (
-                      <button
-                        type="button"
-                        onClick={() => handleFinishPline(plinePoints)}
-                        style={{
-                          backgroundColor: '#10b981',
-                          color: '#ffffff',
-                          border: 'none',
-                          padding: tbPadding,
-                          borderRadius: tbRadius,
-                          cursor: 'pointer',
-                          fontWeight: 'bold',
-                          fontSize: tbFontSize,
-                          animation: 'pulse 1.5s infinite'
-                        }}
-                        title="點擊閉合多邊形 (或鍵盤按 C 鍵)"
-                      >
-                        ✅ 閉合 (按C)
-                      </button>
-                    )}
-
-                    {/* 5.🧹 重置 */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDrawToolMode('view');
-                        setPlinePoints([]);
-                        setScalePoints([]);
-                        setRectStart(null);
-                        setRectCurrent(null);
-                        setIsRectDrawing(false);
-                        setRows([]);
-                        setPosition({ x: 0, y: 0 });
-                        setScale(1);
-                        setDoorGapSettings(prev => ({ ...prev, pickedLine: null, p1: null, isPickingDoorPoints: false }));
-                        setPixelToMeterRatio(null);
-                        toast.info("🧹 已全面重置清空！圖面劃定區塊、門寬標定連線與資料表已整張清空。");
-                      }}
-                      style={{
-                        backgroundColor: '#334155',
-                        color: '#cbd5e1',
+                        backgroundColor: '#10b981',
+                        color: '#ffffff',
                         border: 'none',
                         padding: tbPadding,
                         borderRadius: tbRadius,
                         cursor: 'pointer',
-                        fontSize: tbFontSize,
-                        fontWeight: 'bold',
-                        transition: 'all 0.15s ease'
-                      }}
-                      title="清空所有劃定空間與標定線"
-                    >
-                      5.🧹 重置
-                    </button>
-
-                    {/* 💡 操作教學 */}
-                    <button
-                      type="button"
-                      onClick={() => setShowHelpGuide(prev => !prev)}
-                      style={{
-                        backgroundColor: showHelpGuide ? '#0284c7' : '#1e293b',
-                        color: '#38bdf8',
-                        border: '1px solid #0284c7',
-                        padding: tbPadding,
-                        borderRadius: tbRadius,
-                        cursor: 'pointer',
                         fontWeight: 'bold',
                         fontSize: tbFontSize,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        transition: 'all 0.15s ease'
+                        animation: 'pulse 1.5s infinite'
                       }}
-                      title="點擊展開/收合操作教學與快捷鍵說明"
+                      title="點擊閉合多邊形 (或鍵盤按 C 鍵)"
                     >
-                      💡 教學
+                      ✅ 閉合 (按C)
                     </button>
+                  )}
 
-                    {/* 🚀 執行圖面自動解析 */}
-                    <button
-                      type="button"
-                      onClick={handleAnalyze}
-                      disabled={loading || !file}
-                      style={{
-                        backgroundColor: loading || !file ? '#1e293b' : '#0284c7',
-                        color: '#ffffff',
-                        border: loading || !file ? '1px solid #475569' : '2px solid #38bdf8',
-                        boxShadow: loading || !file ? 'none' : '0 0 16px rgba(56, 189, 248, 0.65)',
-                        opacity: loading || !file ? 0.5 : 1,
-                        cursor: loading || !file ? 'not-allowed' : 'pointer',
-                        padding: tbAnalyzePadding,
-                        fontSize: tbFontSize,
-                        fontWeight: 'bold',
-                        borderRadius: tbRadius,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        transition: 'all 0.2s ease'
-                      }}
-                      title="執行雙軌影像引擎與 AI 空間辨識"
-                    >
-                      {loading ? "⚡ 計算中..." : "🚀 執行圖面自動解析"}
-                    </button>
-                  </div>
-
-                  {/* 比例尺狀態 badge (與 🚀 執行圖面自動解析 大小完全一致) */}
-                  <div style={{
-                    backgroundColor: pixelToMeterRatio ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                    color: pixelToMeterRatio ? '#34d399' : '#f59e0b',
-                    border: pixelToMeterRatio ? '1.5px solid #10b981' : '1.5px solid #f59e0b',
-                    fontSize: tbFontSize,
-                    fontWeight: 'bold',
-                    padding: tbPadding,
-                    borderRadius: tbRadius,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px'
-                  }}>
-                    {pixelToMeterRatio ? `📏 比例已標定: 1px = ${(pixelToMeterRatio * 100).toFixed(2)}cm` : '⚠️ 尚未設定參考尺寸'}
-                  </div>
-                </div>
-
-                {/* 💡 操作教學與快捷鍵指南面板 */}
-            {showHelpGuide && (
-              <div style={{
-                backgroundColor: '#0b1329',
-                border: '1px solid #38bdf8',
-                borderRadius: '8px',
-                padding: '12px 16px',
-                marginBottom: '10px',
-                fontSize: '12px',
-                color: '#e2e8f0',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-                animation: 'fadeIn 0.2s ease'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <span style={{ fontWeight: 'bold', color: '#38bdf8', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    💡 圖面編輯功能操作教學與快捷鍵指南
-                  </span>
+                  {/* 5.🧹 重置 */}
                   <button
                     type="button"
-                    onClick={() => setShowHelpGuide(false)}
-                    style={{ backgroundColor: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '14px' }}
-                    title="關閉教學面板"
-                  >
-                    ✕
-                  </button>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
-                  <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #10b981' }}>
-                    <strong style={{ color: '#34d399' }}>1. 📏 參考尺寸：</strong><br />
-                    點選後在圖面上點選兩點或按住左鍵拉線，輸入已知長度（如門寬 90cm），即完成全圖比例尺換算與坪數校正。
-                  </div>
-                  <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #f97316' }}>
-                    <strong style={{ color: '#fb923c' }}>2. 🪣 填滿空間：</strong><br />
-                    點選後直接點擊房間空間內部任一點，系統演算法自動忽略桌椅等家具線條雜訊，自動填滿封閉邊界。
-                  </div>
-                  <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #0284c7' }}>
-                    <strong style={{ color: '#38bdf8' }}>3. 🟩 矩形拉框：</strong><br />
-                    按住滑鼠左鍵【拖曳】拉出矩形框，放開滑鼠即可立即建立該空間並自動試算冷房負荷。
-                  </div>
-                  <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #a78bfa' }}>
-                    <strong style={{ color: '#a78bfa' }}>4. 🔺 多邊形 PLine：</strong><br />
-                    依序點擊空間各轉角頂點，結束時按下 <strong>`C` 鍵</strong> 或點擊 <strong>[✅ 閉合多邊形]</strong> 即可完成曲線封閉。
-                  </div>
-                  <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #cbd5e1' }}>
-                    <strong style={{ color: '#cbd5e1' }}>5. 🧹 重置：</strong><br />
-                    一鍵清空所有已劃定空間、比例尺與縮放平移位置，快速還原初始視角。
-                  </div>
-                  <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #f59e0b' }}>
-                    <strong style={{ color: '#f59e0b' }}>⌨️ 快捷鍵與滑鼠操控：</strong><br />
-                    • <strong>`C` 鍵</strong>：多邊形繪製時快速閉合曲線<br />
-                    • <strong>`Z` 鍵</strong>：回到上一步（撤銷上一節點或空間）<br />
-                    • <strong>`X` 鍵</strong>：快速切換 🪣 填滿空間 / 🟩 矩形 / 🔺 多邊形<br />
-                    • <strong>滑鼠滾輪按住</strong>：按住中鍵拖曳移動圖面 (Move)<br />
-                    • <strong>滑鼠滾輪滾動</strong>：即時縮放圖面比例 (Zoom)
-                  </div>
-                </div>
-              </div>
-            )}
-          <div
-            ref={previewBoxRef}
-            className="floorplan-preview-box"
-            style={{
-              ...styles.previewBox,
-              flex: 1,
-              height: '100%',
-              minHeight: 0,
-              cursor: isPanning ? 'grabbing' : ((file || previewUrl) ? (drawToolMode === 'view' ? 'default' : 'crosshair') : 'pointer'),
-              position: 'relative',
-              borderColor: isDragOver ? '#34d399' : ((file || previewUrl) ? '#475569' : '#3b82f6'),
-              borderStyle: isDragOver || (!file && !previewUrl) ? 'dashed' : 'solid',
-              borderWidth: isDragOver ? '2px' : '1px',
-              backgroundColor: isDragOver ? 'rgba(52, 211, 153, 0.08)' : '#020617',
-              transition: 'all 0.2s ease',
-              overflow: 'hidden',
-              userSelect: 'none'
-            }}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onContextMenu={(e) => {
-              // 🎯 取消滑鼠右鍵直接完成曲線閉合的功能，阻止原生右鍵選單
-              e.preventDefault();
-            }}
-            onClick={(e) => {
-              if ((!file && !previewUrl) || isPanning) {
-                if (!file && !previewUrl) triggerFileSelect();
-                return;
-              }
-              const targetEl = imgRef.current || imgContainerRef.current;
-              if (!targetEl) return;
-              const rect = targetEl.getBoundingClientRect();
-              if (rect.width <= 0 || rect.height <= 0) return;
-
-              // 🎯 排除點擊於圖面外黑底區域，確保游標與點擊 100% 精準對齊圖面像素
-              if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
-                return;
-              }
-
-              const x = Math.max(0, Math.min(1000, Math.round(((e.clientX - rect.left) / rect.width) * 1000)));
-              const y = Math.max(0, Math.min(1000, Math.round(((e.clientY - rect.top) / rect.height) * 1000)));
-
-              if (drawToolMode === 'scale') {
-                if (scalePoints.length === 0) {
-                  setScalePoints([[x, y]]);
-                  toast.info("已記錄放樣起點！請點選終點！");
-                } else {
-                  const p1 = scalePoints[0];
-                  const p2 = [x, y];
-                  const imgEl = imgRef.current || modalImgRef.current;
-                  const imgW = imgEl ? (imgEl.naturalWidth || imgEl.width || 1600) : 1600;
-                  const imgH = imgEl ? (imgEl.naturalHeight || imgEl.height || 1200) : 1200;
-
-                  const dxRaw = ((p2[0] - p1[0]) / 1000.0) * imgW;
-                  const dyRaw = ((p2[1] - p1[1]) / 1000.0) * imgH;
-                  const distPxRaw = Math.sqrt(dxRaw * dxRaw + dyRaw * dyRaw);
-
-                  const userCm = prompt("請輸入這條基準線 (門寬) 的實際長度 (單位: 公分 cm):", "90");
-                  const doorCm = parseFloat(userCm) || 90;
-                  if (distPxRaw > 2) {
-                    const ratio = (doorCm / 100.0) / distPxRaw;
-                    setPixelToMeterRatio(ratio);
-                    setDoorGapSettings(prev => ({
-                      ...prev,
-                      pickedLine: { p1, p2, distPx: Math.round(distPxRaw), doorCm }
-                    }));
-
-                    // 🎯 即刻連動並全場更新現有所有空間的精確面積與大金選機 (參考 V2.10.1 原則)
-                    setRows(prevRows => {
-                      const updated = prevRows.map(row => {
-                        if (!row.polygon || row.polygon.length < 3) return row;
-                        const realAreaM2 = calculateRealAreaFromPolygon(row.polygon, ratio, imgW, imgH);
-                        const realAreaPing = parseFloat((realAreaM2 * 0.3025).toFixed(2));
-                        const baseKcal = row.calc_basis || 600;
-                        const initialDemand = Math.round(realAreaPing * baseKcal);
-                        const autoMatch = clientSideSelectEquipment(initialDemand, row.system_type || "VRV", row.series, row.unit_type);
-                        return {
-                          ...row,
-                          area_m2: realAreaM2,
-                          area_ping: realAreaPing,
-                          total_cooling_demand: initialDemand,
-                          best_match_model: autoMatch.model,
-                          unit_count: autoMatch.qty,
-                          cap_kw: autoMatch.cap
-                        };
-                      });
-                      const { updatedRows: reGroupedRows, groups: reGroupedGroups } = autoGroupAllRows(updated, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
-                      setOutdoorGroups(reGroupedGroups);
-                      return reGroupedRows;
-                    });
-
-                    toast.success(`📏 比例尺放樣成功！基準: ${doorCm}cm (${Math.round(distPxRaw)}px)，已連動更新現有空間面積！`);
-                  }
-                  setScalePoints([]);
-                  setDrawToolMode('view');
-                }
-              } else if (drawToolMode === 'bucket') {
-                handleBucketFillAtPoint(x, y);
-              } else if (drawToolMode === 'pline') {
-                setPlinePoints(prev => [...prev, [x, y]]);
-              } else if (doorGapSettings.isPickingDoorPoints) {
-                if (!doorGapSettings.p1) {
-                  setDoorGapSettings(prev => ({ ...prev, p1: [x, y] }));
-                  toast.info("已成功記錄門框起點！請點選門框終點！");
-                } else {
-                  const p1 = doorGapSettings.p1;
-                  const p2 = [x, y];
-                  const imgEl = imgRef.current || modalImgRef.current;
-                  const imgW = imgEl ? (imgEl.naturalWidth || imgEl.width || 1600) : 1600;
-                  const imgH = imgEl ? (imgEl.naturalHeight || imgEl.height || 1200) : 1200;
-
-                  const dxRaw = ((p2[0] - p1[0]) / 1000.0) * imgW;
-                  const dyRaw = ((p2[1] - p1[1]) / 1000.0) * imgH;
-                  const distPxRaw = Math.sqrt(dxRaw * dxRaw + dyRaw * dyRaw);
-
-                  const userCm = prompt("請輸入此門縫實際開口寬度 (單位: 公分 cm):", "90");
-                  const doorCm = parseFloat(userCm) || 90;
-                  if (distPxRaw > 2) {
-                    const ratio = (doorCm / 100.0) / distPxRaw;
-                    setPixelToMeterRatio(ratio);
-                    setDoorGapSettings(prev => ({
-                      ...prev,
-                      isPickingDoorPoints: false,
-                      p1: null,
-                      pickedLine: { p1, p2, distPx: Math.round(distPxRaw), doorCm }
-                    }));
-
-                    // 🎯 即刻連動並全場更新現有所有空間的精確面積與大金選機
-                    setRows(prevRows => {
-                      const updated = prevRows.map(row => {
-                        if (!row.polygon || row.polygon.length < 3) return row;
-                        const realAreaM2 = calculateRealAreaFromPolygon(row.polygon, ratio, imgW, imgH);
-                        const realAreaPing = parseFloat((realAreaM2 * 0.3025).toFixed(2));
-                        const baseKcal = row.calc_basis || 600;
-                        const initialDemand = Math.round(realAreaPing * baseKcal);
-                        const autoMatch = clientSideSelectEquipment(initialDemand, row.system_type || "VRV", row.series, row.unit_type);
-                        return {
-                          ...row,
-                          area_m2: realAreaM2,
-                          area_ping: realAreaPing,
-                          total_cooling_demand: initialDemand,
-                          best_match_model: autoMatch.model,
-                          unit_count: autoMatch.qty,
-                          cap_kw: autoMatch.cap
-                        };
-                      });
-                      const { updatedRows: reGroupedRows, groups: reGroupedGroups } = autoGroupAllRows(updated, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
-                      setOutdoorGroups(reGroupedGroups);
-                      return reGroupedRows;
-                    });
-
-                    toast.success(`📏 已成功點選門框兩點！測得長度: ${Math.round(distPxRaw)}px，已完成 ${doorCm}cm 精確放樣連動校正！`);
-                  } else {
-                    setDoorGapSettings(prev => ({
-                      ...prev,
-                      isPickingDoorPoints: false,
-                      p1: null
-                    }));
-                  }
-                }
-              }
-            }}
-            onWheel={(e) => {
-              if (!file && !previewUrl) return;
-              e.preventDefault();
-              const zoom = e.deltaY < 0 ? 0.15 : -0.15;
-              setScale(prev => Math.max(0.5, Math.min(5, parseFloat((prev + zoom).toFixed(2)))));
-            }}
-            onMouseDown={(e) => {
-              if (!file && !previewUrl) return;
-              // 🎯 滑鼠滾輪 (中鍵 button === 1) 按住時啟動移動圖面 (Move / Pan)
-              if (e.button === 1) {
-                e.preventDefault();
-                setIsPanning(true);
-                setPanStart({ x: e.clientX - position.x, y: e.clientY - position.y });
-                return;
-              }
-
-              // 僅滑鼠左鍵 (button === 0) 進行拉框
-              if (e.button !== 0) return;
-              if (drawToolMode !== 'rect') return;
-
-              const targetEl = imgRef.current || imgContainerRef.current;
-              if (!targetEl) return;
-              const rect = targetEl.getBoundingClientRect();
-              if (rect.width <= 0 || rect.height <= 0) return;
-              const x = Math.max(0, Math.min(1000, Math.round(((e.clientX - rect.left) / rect.width) * 1000)));
-              const y = Math.max(0, Math.min(1000, Math.round(((e.clientY - rect.top) / rect.height) * 1000)));
-              setRectStart([x, y]);
-              setRectCurrent([x, y]);
-              setIsRectDrawing(true);
-            }}
-            onMouseMove={(e) => {
-              if (!file && !previewUrl) return;
-
-              // 🎯 處理滑鼠滾輪按住時的移動圖面 (Move / Pan)
-              if (isPanning) {
-                e.preventDefault();
-                setPosition({
-                  x: e.clientX - panStart.x,
-                  y: e.clientY - panStart.y
-                });
-                return;
-              }
-
-              const targetEl = imgRef.current || imgContainerRef.current;
-              if (!targetEl) return;
-              const rect = targetEl.getBoundingClientRect();
-              if (rect.width <= 0 || rect.height <= 0) return;
-              const x = Math.max(0, Math.min(1000, Math.round(((e.clientX - rect.left) / rect.width) * 1000)));
-              const y = Math.max(0, Math.min(1000, Math.round(((e.clientY - rect.top) / rect.height) * 1000)));
-              setMousePos([x, y]);
-
-              if (isRectDrawing) {
-                setRectCurrent([x, y]);
-              }
-            }}
-            onMouseUp={(e) => {
-              if (isPanning || e.button === 1) {
-                setIsPanning(false);
-                return;
-              }
-
-              if (isRectDrawing && rectStart && rectCurrent) {
-                setIsRectDrawing(false);
-                const p1 = rectStart;
-                const p2 = rectCurrent;
-                const minX = Math.min(p1[0], p2[0]);
-                const maxX = Math.max(p1[0], p2[0]);
-                const minY = Math.min(p1[1], p2[1]);
-                const maxY = Math.max(p1[1], p2[1]);
-
-                if (maxX - minX > 20 && maxY - minY > 20) {
-                  const newPoly = [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]];
-                  handleFinishPline(newPoly);
-                }
-                setRectStart(null);
-                setRectCurrent(null);
-              }
-            }}
-            onMouseLeave={() => {
-              setIsPanning(false);
-              setIsRectDrawing(false);
-            }}
-            onTouchStart={(e) => {
-              if (!file && !previewUrl) return;
-              if (e.touches.length === 1 && drawToolMode === 'view') {
-                const touch = e.touches[0];
-                setIsPanning(true);
-                setPanStart({ x: touch.clientX - position.x, y: touch.clientY - position.y });
-              }
-            }}
-            onTouchMove={(e) => {
-              if (!file && !previewUrl) return;
-              if (isPanning && e.touches.length === 1 && drawToolMode === 'view') {
-                const touch = e.touches[0];
-                setPosition({
-                  x: touch.clientX - panStart.x,
-                  y: touch.clientY - panStart.y
-                });
-              }
-            }}
-            onTouchEnd={() => {
-              setIsPanning(false);
-            }}
-          >
-            {isDragOver && (
-              <div style={{
-                position: 'absolute',
-                top: 0, left: 0, right: 0, bottom: 0,
-                backgroundColor: 'rgba(15, 23, 42, 0.85)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                zIndex: 10,
-                color: '#34d399',
-                fontSize: '15px',
-                fontWeight: 'bold',
-                gap: '8px',
-                pointerEvents: 'none'
-              }}>
-                <span style={{ fontSize: '32px' }}>📥</span>
-                鬆開滑鼠以載入此檔案
-              </div>
-            )}
-
-            {previewUrl ? (
-              <div
-                ref={imgContainerRef}
-                style={{
-                  position: 'relative',
-                  display: 'inline-flex',
-                  lineHeight: 0,
-                  fontSize: 0,
-                  transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
-                  transformOrigin: 'center center',
-                  transition: isPanning ? 'none' : 'transform 0.08s ease-out'
-                }}
-              >
-                {file && file.type === "application/pdf" && previewUrl && !previewUrl.startsWith("data:image") ? (
-                  <object data={previewUrl} type="application/pdf" style={{ maxWidth: '100%', maxHeight: '100%', border: 'none', pointerEvents: 'none' }} />
-                ) : (
-                  <img
-                    ref={imgRef}
-                    src={previewUrl}
-                    alt="Preview"
-                    draggable={false}
-                    onDragStart={(e) => e.preventDefault()}
-                    onLoad={() => {
-                      syncSize();
+                    onClick={() => {
+                      setDrawToolMode('view');
+                      setPlinePoints([]);
+                      setScalePoints([]);
+                      setRectStart(null);
+                      setRectCurrent(null);
+                      setIsRectDrawing(false);
+                      setRows([]);
+                      setPosition({ x: 0, y: 0 });
+                      setScale(1);
+                      setDoorGapSettings(prev => ({ ...prev, pickedLine: null, p1: null, isPickingDoorPoints: false }));
+                      setPixelToMeterRatio(null);
+                      toast.info("🧹 已全面重置清空！圖面劃定區塊、門寬標定連線與資料表已整張清空。");
                     }}
                     style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'fill',
-                      display: 'block',
-                      userSelect: 'none',
-                      WebkitUserDrag: 'none',
-                      WebkitUserSelect: 'none'
+                      backgroundColor: '#334155',
+                      color: '#cbd5e1',
+                      border: 'none',
+                      padding: tbPadding,
+                      borderRadius: tbRadius,
+                      cursor: 'pointer',
+                      fontSize: tbFontSize,
+                      fontWeight: 'bold',
+                      transition: 'all 0.15s ease'
                     }}
-                  />
-                )}
+                    title="清空所有劃定空間與標定線"
+                  >
+                    5.🧹 重置
+                  </button>
 
-                {/* 🎯 實時圖面純淨影像呈現 (完全接收 Gemini/後端 API 產出之半透明彩色遮罩合成圖與文字數據) */}
-                <svg
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    height: '100%',
-                    pointerEvents: 'none'
-                  }}
-                  viewBox="0 0 1000 1000"
-                  preserveAspectRatio="none"
-                >
-                  {/* 🎯 參考尺寸瞄準十字準心 (未點選起點前，游標跟隨精確指示基準點位置) */}
-                  {drawToolMode === 'scale' && scalePoints.length === 0 && mousePos && (
-                    <g key="scale_aim_cursor">
-                      <circle cx={mousePos[0]} cy={mousePos[1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
-                      <line x1={mousePos[0] - 8} y1={mousePos[1]} x2={mousePos[0] + 8} y2={mousePos[1]} stroke="#0284c7" strokeWidth="1.2" strokeDasharray="2 2" />
-                      <line x1={mousePos[0]} y1={mousePos[1] - 8} x2={mousePos[0]} y2={mousePos[1] + 8} stroke="#0284c7" strokeWidth="1.2" strokeDasharray="2 2" />
-                      <text x={mousePos[0] + 12} y={mousePos[1] + 4} fill="#0284c7" fontSize="13" fontWeight="bold">起點</text>
-                    </g>
-                  )}
+                  {/* 💡 操作教學 */}
+                  <button
+                    type="button"
+                    onClick={() => setShowHelpGuide(prev => !prev)}
+                    style={{
+                      backgroundColor: showHelpGuide ? '#0284c7' : '#1e293b',
+                      color: '#38bdf8',
+                      border: '1px solid #0284c7',
+                      padding: tbPadding,
+                      borderRadius: tbRadius,
+                      cursor: 'pointer',
+                      fontWeight: 'bold',
+                      fontSize: tbFontSize,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="點擊展開/收合操作教學與快捷鍵說明"
+                  >
+                    💡 教學
+                  </button>
 
-                  {/* 🎯 即時渲染放樣標定藍點與藍連線 (圓點大小一致，比照原起點縮小60%為r=3.2，顏色為藍色) */}
-                  {scalePoints.length > 0 && (
-                    <g key="scale_pt_a">
-                      <circle cx={scalePoints[0][0]} cy={scalePoints[0][1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
-                      <line x1={scalePoints[0][0]} y1={scalePoints[0][1]} x2={mousePos[0]} y2={mousePos[1]} stroke="#0284c7" strokeWidth="2.5" strokeDasharray="5 3" />
-                      <circle cx={mousePos[0]} cy={mousePos[1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
-                      <text x={scalePoints[0][0] + 12} y={scalePoints[0][1] + 5} fill="#0284c7" fontSize="14" fontWeight="bold">起點</text>
-                      {mousePos && (
-                        <text x={mousePos[0] + 12} y={mousePos[1] + 5} fill="#0284c7" fontSize="14" fontWeight="bold">終點</text>
-                      )}
-                    </g>
-                  )}
-
-                  {/* 🎯 即時渲染正在繪製的多邊形 PLine (連續紅線、紅頂點與鼠標跟隨紅線) */}
-                  {plinePoints.length > 0 && (
-                    <g key="active_pline">
-                      <polyline
-                        points={plinePoints.map(p => `${p[0]},${p[1]}`).join(' ')}
-                        fill="rgba(239, 68, 68, 0.25)"
-                        stroke="#ef4444"
-                        strokeWidth="3"
-                      />
-                      {/* 鼠標跟隨動態紅線 */}
-                      <line
-                        x1={plinePoints[plinePoints.length - 1][0]}
-                        y1={plinePoints[plinePoints.length - 1][1]}
-                        x2={mousePos[0]}
-                        y2={mousePos[1]}
-                        stroke="#ef4444"
-                        strokeWidth="3"
-                        strokeDasharray="5 3"
-                      />
-                      {plinePoints.map((p, i) => (
-                        <circle key={i} cx={p[0]} cy={p[1]} r="7" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
-                      ))}
-                      <circle cx={mousePos[0]} cy={mousePos[1]} r="6" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
-                    </g>
-                  )}
-
-                  {/* 🎯 即時劃出半透明多邊形色塊與空間名稱/面積標章 (選定面積範圍展示) */}
-                  {rows && rows.length > 0 && rows.map((row, idx) => {
-                    if (row.selected === false) return null;
-                    const poly = row.polygon || row.polygon_1000 || row.points || [];
-                    if (!poly || !Array.isArray(poly) || poly.length < 3) return null;
-                    
-                    const pointsStr = poly.map(pt => `${pt[0]},${pt[1]}`).join(" ");
-                    
-                    // 計算幾何中心點 (Centroid) 放樣標籤位置
-                    const sumX = poly.reduce((acc, pt) => acc + pt[0], 0);
-                    const sumY = poly.reduce((acc, pt) => acc + pt[1], 0);
-                    const centerX = Math.round(sumX / poly.length);
-                    const centerY = Math.round(sumY / poly.length);
-                    
-                    const color = OVERLAY_COLORS[idx % OVERLAY_COLORS.length];
-                    const colorHex = (row.box_color || color.border || "#FF8800").toUpperCase();
-                    const fillColor = row.box_color ? (row.box_color.startsWith('#') ? `${row.box_color}55` : row.box_color) : color.bg;
-                    
-                    return (
-                      <g key={`mask_zone_${idx}`}>
-                        <polygon
-                          points={pointsStr}
-                          fill={fillColor}
-                          stroke={colorHex}
-                          strokeWidth="3"
-                          strokeLinejoin="round"
-                        />
-                        <foreignObject
-                          x={centerX - 100}
-                          y={centerY - 16}
-                          width="200"
-                          height="32"
-                          style={{ overflow: 'visible', pointerEvents: 'none' }}
-                        >
-                          <div style={{
-                            backgroundColor: colorHex,
-                            color: '#ffffff',
-                            fontWeight: 'bold',
-                            fontSize: '11px',
-                            padding: '3px 8px',
-                            borderRadius: '12px',
-                            textAlign: 'center',
-                            boxShadow: '0 2px 8px rgba(0,0,0,0.6)',
-                            border: '1px solid #ffffff',
-                            whiteSpace: 'nowrap',
-                            display: 'inline-block'
-                          }}>
-                            {row.space_name || `空間 ${idx + 1}`} | {row.area_m2}㎡ / {row.area_ping}坪
-                          </div>
-                        </foreignObject>
-                      </g>
-                    );
-                  })}
-                  {/* 🎯 即時渲染正在按住拖曳的矩形框 */}
-                  {isRectDrawing && rectStart && rectCurrent && (
-                    <g key="active_rect">
-                      <rect
-                        x={Math.min(rectStart[0], rectCurrent[0])}
-                        y={Math.min(rectStart[1], rectCurrent[1])}
-                        width={Math.abs(rectCurrent[0] - rectStart[0])}
-                        height={Math.abs(rectCurrent[1] - rectStart[1])}
-                        fill="rgba(239, 68, 68, 0.35)"
-                        stroke="#ef4444"
-                        strokeWidth="3"
-                        strokeDasharray="6 3"
-                      />
-                    </g>
-                  )}
-
-                  {doorGapSettings.pickedLine && (
-                    <g key="door_calib_line">
-                      <line
-                        x1={doorGapSettings.pickedLine.p1[0]}
-                        y1={doorGapSettings.pickedLine.p1[1]}
-                        x2={doorGapSettings.pickedLine.p2[0]}
-                        y2={doorGapSettings.pickedLine.p2[1]}
-                        stroke="#0284c7"
-                        strokeWidth="2.5"
-                      />
-                      <circle cx={doorGapSettings.pickedLine.p1[0]} cy={doorGapSettings.pickedLine.p1[1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
-                      <circle cx={doorGapSettings.pickedLine.p2[0]} cy={doorGapSettings.pickedLine.p2[1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
-                      <foreignObject
-                        x={(doorGapSettings.pickedLine.p1[0] + doorGapSettings.pickedLine.p2[0])/2 - 75}
-                        y={(doorGapSettings.pickedLine.p1[1] + doorGapSettings.pickedLine.p2[1])/2 - 15}
-                        width="150"
-                        height="30"
-                        style={{ overflow: 'visible' }}
-                      >
-                        <div style={{
-                          backgroundColor: '#0284c7',
-                          color: '#ffffff',
-                          fontWeight: 'bold',
-                          fontSize: '11px',
-                          padding: '3px 8px',
-                          borderRadius: '12px',
-                          textAlign: 'center',
-                          boxShadow: '0 2px 8px rgba(0,0,0,0.6)',
-                          border: '1px solid #ffffff'
-                        }}>
-                          📏 放樣門寬基準 ({doorGapSettings.pickedLine.doorCm || 90}cm)
-                        </div>
-                      </foreignObject>
-                    </g>
-                  )}
-                </svg>
-              </div>
-            ) : (
-              <div style={{ textAlign: 'center', padding: '20px', userSelect: 'none' }}>
-                <div style={{ fontSize: '44px', marginBottom: '10px' }}>📁</div>
-                <div style={{ color: '#38bdf8', fontSize: '18px', fontWeight: 'bold', marginBottom: '8px' }}>
-                  點擊此處選擇圖面檔案，或直接將檔案拖曳至此
+                  {/* 🚀 執行圖面自動解析 */}
+                  <button
+                    type="button"
+                    onClick={handleAnalyze}
+                    disabled={loading || !file}
+                    style={{
+                      backgroundColor: loading || !file ? '#1e293b' : '#0284c7',
+                      color: '#ffffff',
+                      border: loading || !file ? '1px solid #475569' : '2px solid #38bdf8',
+                      boxShadow: loading || !file ? 'none' : '0 0 16px rgba(56, 189, 248, 0.65)',
+                      opacity: loading || !file ? 0.5 : 1,
+                      cursor: loading || !file ? 'not-allowed' : 'pointer',
+                      padding: tbAnalyzePadding,
+                      fontSize: tbFontSize,
+                      fontWeight: 'bold',
+                      borderRadius: tbRadius,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      transition: 'all 0.2s ease'
+                    }}
+                    title="執行雙軌影像引擎與 AI 空間辨識"
+                  >
+                    {loading ? "⚡ 計算中..." : "🚀 執行圖面自動解析"}
+                  </button>
                 </div>
-                <div style={{ color: '#94a3b8', fontSize: '14px' }}>
-                  支援格式：圖片 (JPG, PNG) 或 PDF 檔
-                </div>
-              </div>
-            )}
-          </div>
-        </section>
-            );
-          })()}
 
-        {currentStep > 1 && (
-        <section className="table-section-card" style={{
-          ...styles.card,
-          minWidth: 0,
-          height: '100%',
-          minHeight: 0,
-          display: 'flex',
-          flexDirection: 'column',
-          padding: '10px 14px',
-          overflowY: 'auto',
-          overflowX: 'hidden'
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px', flexShrink: 0 }}>
-            {/* 🎯 選型表 / 冷媒流程圖 / 全熱選型 分頁切換 */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#0f172a', padding: '4px', borderRadius: '8px', border: '1px solid #1e293b' }}>
-              <button
-                type="button"
-                onClick={() => setActiveTableTab('selection')}
-                style={{
-                  padding: '6px 14px',
-                  borderRadius: '6px',
-                  fontSize: '13px',
+                {/* 比例尺狀態 badge (與 🚀 執行圖面自動解析 大小完全一致) */}
+                <div style={{
+                  backgroundColor: pixelToMeterRatio ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                  color: pixelToMeterRatio ? '#34d399' : '#f59e0b',
+                  border: pixelToMeterRatio ? '1.5px solid #10b981' : '1.5px solid #f59e0b',
+                  fontSize: tbFontSize,
                   fontWeight: 'bold',
-                  cursor: 'pointer',
-                  border: activeTableTab === 'selection' ? '1px solid #0284c7' : '1px solid transparent',
-                  backgroundColor: activeTableTab === 'selection' ? '#0284c7' : 'transparent',
-                  color: activeTableTab === 'selection' ? '#ffffff' : '#94a3b8',
-                  transition: 'all 0.15s ease',
+                  padding: tbPadding,
+                  borderRadius: tbRadius,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px'
+                }}>
+                  {pixelToMeterRatio ? `📏 比例已標定: 1px = ${(pixelToMeterRatio * 100).toFixed(2)}cm` : '⚠️ 尚未設定參考尺寸'}
+                </div>
+              </div>
+
+              {/* 💡 操作教學與快捷鍵指南面板 */}
+              {showHelpGuide && (
+                <div style={{
+                  backgroundColor: '#0b1329',
+                  border: '1px solid #38bdf8',
+                  borderRadius: '8px',
+                  padding: '12px 16px',
+                  marginBottom: '10px',
+                  fontSize: '12px',
+                  color: '#e2e8f0',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
+                  animation: 'fadeIn 0.2s ease'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <span style={{ fontWeight: 'bold', color: '#38bdf8', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      💡 圖面編輯功能操作教學與快捷鍵指南
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowHelpGuide(false)}
+                      style={{ backgroundColor: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '14px' }}
+                      title="關閉教學面板"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+                    <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #10b981' }}>
+                      <strong style={{ color: '#34d399' }}>1. 📏 參考尺寸：</strong><br />
+                      點選後在圖面上點選兩點或按住左鍵拉線，輸入已知長度（如門寬 90cm），即完成全圖比例尺換算與坪數校正。
+                    </div>
+                    <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #f97316' }}>
+                      <strong style={{ color: '#fb923c' }}>2. 🪣 填滿空間：</strong><br />
+                      點選後直接點擊房間空間內部任一點，系統演算法自動忽略桌椅等家具線條雜訊，自動填滿封閉邊界。
+                    </div>
+                    <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #0284c7' }}>
+                      <strong style={{ color: '#38bdf8' }}>3. 🟩 矩形拉框：</strong><br />
+                      按住滑鼠左鍵【拖曳】拉出矩形框，放開滑鼠即可立即建立該空間並自動試算冷房負荷。
+                    </div>
+                    <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #a78bfa' }}>
+                      <strong style={{ color: '#a78bfa' }}>4. 🔺 多邊形 PLine：</strong><br />
+                      依序點擊空間各轉角頂點，結束時按下 <strong>`C` 鍵</strong> 或點擊 <strong>[✅ 閉合多邊形]</strong> 即可完成曲線封閉。
+                    </div>
+                    <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #cbd5e1' }}>
+                      <strong style={{ color: '#cbd5e1' }}>5. 🧹 重置：</strong><br />
+                      一鍵清空所有已劃定空間、比例尺與縮放平移位置，快速還原初始視角。
+                    </div>
+                    <div style={{ backgroundColor: '#1e293b', padding: '8px 12px', borderRadius: '6px', borderLeft: '4px solid #f59e0b' }}>
+                      <strong style={{ color: '#f59e0b' }}>⌨️ 快捷鍵與滑鼠操控：</strong><br />
+                      • <strong>`C` 鍵</strong>：多邊形繪製時快速閉合曲線<br />
+                      • <strong>`Z` 鍵</strong>：回到上一步（撤銷上一節點或空間）<br />
+                      • <strong>`X` 鍵</strong>：快速切換 🪣 填滿空間 / 🟩 矩形 / 🔺 多邊形<br />
+                      • <strong>滑鼠滾輪按住</strong>：按住中鍵拖曳移動圖面 (Move)<br />
+                      • <strong>滑鼠滾輪滾動</strong>：即時縮放圖面比例 (Zoom)
+                    </div>
+                  </div>
+                </div>
+              )}
+              <div
+                ref={previewBoxRef}
+                className="floorplan-preview-box"
+                style={{
+                  ...styles.previewBox,
+                  flex: 1,
+                  height: '100%',
+                  minHeight: 0,
+                  cursor: isPanning ? 'grabbing' : ((file || previewUrl) ? (drawToolMode === 'view' ? 'default' : 'crosshair') : 'pointer'),
+                  position: 'relative',
+                  borderColor: isDragOver ? '#34d399' : ((file || previewUrl) ? '#475569' : '#3b82f6'),
+                  borderStyle: isDragOver || (!file && !previewUrl) ? 'dashed' : 'solid',
+                  borderWidth: isDragOver ? '2px' : '1px',
+                  backgroundColor: isDragOver ? 'rgba(52, 211, 153, 0.08)' : '#020617',
+                  transition: 'all 0.2s ease',
+                  overflow: 'hidden',
+                  userSelect: 'none'
+                }}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                onContextMenu={(e) => {
+                  // 🎯 取消滑鼠右鍵直接完成曲線閉合的功能，阻止原生右鍵選單
+                  e.preventDefault();
+                }}
+                onClick={(e) => {
+                  if ((!file && !previewUrl) || isPanning) {
+                    if (!file && !previewUrl) triggerFileSelect();
+                    return;
+                  }
+                  const targetEl = imgRef.current || imgContainerRef.current;
+                  if (!targetEl) return;
+                  const rect = targetEl.getBoundingClientRect();
+                  if (rect.width <= 0 || rect.height <= 0) return;
+
+                  // 🎯 排除點擊於圖面外黑底區域，確保游標與點擊 100% 精準對齊圖面像素
+                  if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+                    return;
+                  }
+
+                  const x = Math.max(0, Math.min(1000, Math.round(((e.clientX - rect.left) / rect.width) * 1000)));
+                  const y = Math.max(0, Math.min(1000, Math.round(((e.clientY - rect.top) / rect.height) * 1000)));
+
+                  if (drawToolMode === 'scale') {
+                    if (scalePoints.length === 0) {
+                      setScalePoints([[x, y]]);
+                      toast.info("已記錄放樣起點！請點選終點！");
+                    } else {
+                      const p1 = scalePoints[0];
+                      const p2 = [x, y];
+                      const imgEl = imgRef.current || modalImgRef.current;
+                      const imgW = imgEl ? (imgEl.naturalWidth || imgEl.width || 1600) : 1600;
+                      const imgH = imgEl ? (imgEl.naturalHeight || imgEl.height || 1200) : 1200;
+
+                      const dxRaw = ((p2[0] - p1[0]) / 1000.0) * imgW;
+                      const dyRaw = ((p2[1] - p1[1]) / 1000.0) * imgH;
+                      const distPxRaw = Math.sqrt(dxRaw * dxRaw + dyRaw * dyRaw);
+
+                      const userCm = prompt("請輸入這條基準線 (門寬) 的實際長度 (單位: 公分 cm):", "90");
+                      const doorCm = parseFloat(userCm) || 90;
+                      if (distPxRaw > 2) {
+                        const ratio = (doorCm / 100.0) / distPxRaw;
+                        setPixelToMeterRatio(ratio);
+                        setDoorGapSettings(prev => ({
+                          ...prev,
+                          pickedLine: { p1, p2, distPx: Math.round(distPxRaw), doorCm }
+                        }));
+
+                        // 🎯 即刻連動並全場更新現有所有空間的精確面積與大金選機 (參考 V2.10.1 原則)
+                        setRows(prevRows => {
+                          const updated = prevRows.map(row => {
+                            if (!row.polygon || row.polygon.length < 3) return row;
+                            const realAreaM2 = calculateRealAreaFromPolygon(row.polygon, ratio, imgW, imgH);
+                            const realAreaPing = parseFloat((realAreaM2 * 0.3025).toFixed(2));
+                            const baseKcal = row.calc_basis || 600;
+                            const initialDemand = Math.round(realAreaPing * baseKcal);
+                            const autoMatch = clientSideSelectEquipment(initialDemand, row.system_type || "VRV", row.series, row.unit_type);
+                            return {
+                              ...row,
+                              area_m2: realAreaM2,
+                              area_ping: realAreaPing,
+                              total_cooling_demand: initialDemand,
+                              best_match_model: autoMatch.model,
+                              unit_count: autoMatch.qty,
+                              cap_kw: autoMatch.cap
+                            };
+                          });
+                          const { updatedRows: reGroupedRows, groups: reGroupedGroups } = autoGroupAllRows(updated, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
+                          setOutdoorGroups(reGroupedGroups);
+                          return reGroupedRows;
+                        });
+
+                        toast.success(`📏 比例尺放樣成功！基準: ${doorCm}cm (${Math.round(distPxRaw)}px)，已連動更新現有空間面積！`);
+                      }
+                      setScalePoints([]);
+                      setDrawToolMode('view');
+                    }
+                  } else if (drawToolMode === 'bucket') {
+                    handleBucketFillAtPoint(x, y);
+                  } else if (drawToolMode === 'pline') {
+                    setPlinePoints(prev => [...prev, [x, y]]);
+                  } else if (doorGapSettings.isPickingDoorPoints) {
+                    if (!doorGapSettings.p1) {
+                      setDoorGapSettings(prev => ({ ...prev, p1: [x, y] }));
+                      toast.info("已成功記錄門框起點！請點選門框終點！");
+                    } else {
+                      const p1 = doorGapSettings.p1;
+                      const p2 = [x, y];
+                      const imgEl = imgRef.current || modalImgRef.current;
+                      const imgW = imgEl ? (imgEl.naturalWidth || imgEl.width || 1600) : 1600;
+                      const imgH = imgEl ? (imgEl.naturalHeight || imgEl.height || 1200) : 1200;
+
+                      const dxRaw = ((p2[0] - p1[0]) / 1000.0) * imgW;
+                      const dyRaw = ((p2[1] - p1[1]) / 1000.0) * imgH;
+                      const distPxRaw = Math.sqrt(dxRaw * dxRaw + dyRaw * dyRaw);
+
+                      const userCm = prompt("請輸入此門縫實際開口寬度 (單位: 公分 cm):", "90");
+                      const doorCm = parseFloat(userCm) || 90;
+                      if (distPxRaw > 2) {
+                        const ratio = (doorCm / 100.0) / distPxRaw;
+                        setPixelToMeterRatio(ratio);
+                        setDoorGapSettings(prev => ({
+                          ...prev,
+                          isPickingDoorPoints: false,
+                          p1: null,
+                          pickedLine: { p1, p2, distPx: Math.round(distPxRaw), doorCm }
+                        }));
+
+                        // 🎯 即刻連動並全場更新現有所有空間的精確面積與大金選機
+                        setRows(prevRows => {
+                          const updated = prevRows.map(row => {
+                            if (!row.polygon || row.polygon.length < 3) return row;
+                            const realAreaM2 = calculateRealAreaFromPolygon(row.polygon, ratio, imgW, imgH);
+                            const realAreaPing = parseFloat((realAreaM2 * 0.3025).toFixed(2));
+                            const baseKcal = row.calc_basis || 600;
+                            const initialDemand = Math.round(realAreaPing * baseKcal);
+                            const autoMatch = clientSideSelectEquipment(initialDemand, row.system_type || "VRV", row.series, row.unit_type);
+                            return {
+                              ...row,
+                              area_m2: realAreaM2,
+                              area_ping: realAreaPing,
+                              total_cooling_demand: initialDemand,
+                              best_match_model: autoMatch.model,
+                              unit_count: autoMatch.qty,
+                              cap_kw: autoMatch.cap
+                            };
+                          });
+                          const { updatedRows: reGroupedRows, groups: reGroupedGroups } = autoGroupAllRows(updated, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
+                          setOutdoorGroups(reGroupedGroups);
+                          return reGroupedRows;
+                        });
+
+                        toast.success(`📏 已成功點選門框兩點！測得長度: ${Math.round(distPxRaw)}px，已完成 ${doorCm}cm 精確放樣連動校正！`);
+                      } else {
+                        setDoorGapSettings(prev => ({
+                          ...prev,
+                          isPickingDoorPoints: false,
+                          p1: null
+                        }));
+                      }
+                    }
+                  }
+                }}
+                onWheel={(e) => {
+                  if (!file && !previewUrl) return;
+                  e.preventDefault();
+                  const zoom = e.deltaY < 0 ? 0.15 : -0.15;
+                  setScale(prev => Math.max(0.5, Math.min(5, parseFloat((prev + zoom).toFixed(2)))));
+                }}
+                onMouseDown={(e) => {
+                  if (!file && !previewUrl) return;
+                  // 🎯 滑鼠滾輪 (中鍵 button === 1) 按住時啟動移動圖面 (Move / Pan)
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    setIsPanning(true);
+                    setPanStart({ x: e.clientX - position.x, y: e.clientY - position.y });
+                    return;
+                  }
+
+                  // 僅滑鼠左鍵 (button === 0) 進行拉框
+                  if (e.button !== 0) return;
+                  if (drawToolMode !== 'rect') return;
+
+                  const targetEl = imgRef.current || imgContainerRef.current;
+                  if (!targetEl) return;
+                  const rect = targetEl.getBoundingClientRect();
+                  if (rect.width <= 0 || rect.height <= 0) return;
+                  const x = Math.max(0, Math.min(1000, Math.round(((e.clientX - rect.left) / rect.width) * 1000)));
+                  const y = Math.max(0, Math.min(1000, Math.round(((e.clientY - rect.top) / rect.height) * 1000)));
+                  setRectStart([x, y]);
+                  setRectCurrent([x, y]);
+                  setIsRectDrawing(true);
+                }}
+                onMouseMove={(e) => {
+                  if (!file && !previewUrl) return;
+
+                  // 🎯 處理滑鼠滾輪按住時的移動圖面 (Move / Pan)
+                  if (isPanning) {
+                    e.preventDefault();
+                    setPosition({
+                      x: e.clientX - panStart.x,
+                      y: e.clientY - panStart.y
+                    });
+                    return;
+                  }
+
+                  const targetEl = imgRef.current || imgContainerRef.current;
+                  if (!targetEl) return;
+                  const rect = targetEl.getBoundingClientRect();
+                  if (rect.width <= 0 || rect.height <= 0) return;
+                  const x = Math.max(0, Math.min(1000, Math.round(((e.clientX - rect.left) / rect.width) * 1000)));
+                  const y = Math.max(0, Math.min(1000, Math.round(((e.clientY - rect.top) / rect.height) * 1000)));
+                  setMousePos([x, y]);
+
+                  if (isRectDrawing) {
+                    setRectCurrent([x, y]);
+                  }
+                }}
+                onMouseUp={(e) => {
+                  if (isPanning || e.button === 1) {
+                    setIsPanning(false);
+                    return;
+                  }
+
+                  if (isRectDrawing && rectStart && rectCurrent) {
+                    setIsRectDrawing(false);
+                    const p1 = rectStart;
+                    const p2 = rectCurrent;
+                    const minX = Math.min(p1[0], p2[0]);
+                    const maxX = Math.max(p1[0], p2[0]);
+                    const minY = Math.min(p1[1], p2[1]);
+                    const maxY = Math.max(p1[1], p2[1]);
+
+                    if (maxX - minX > 20 && maxY - minY > 20) {
+                      const newPoly = [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]];
+                      handleFinishPline(newPoly);
+                    }
+                    setRectStart(null);
+                    setRectCurrent(null);
+                  }
+                }}
+                onMouseLeave={() => {
+                  setIsPanning(false);
+                  setIsRectDrawing(false);
+                }}
+                onTouchStart={(e) => {
+                  if (!file && !previewUrl) return;
+                  if (e.touches.length === 1 && drawToolMode === 'view') {
+                    const touch = e.touches[0];
+                    setIsPanning(true);
+                    setPanStart({ x: touch.clientX - position.x, y: touch.clientY - position.y });
+                  }
+                }}
+                onTouchMove={(e) => {
+                  if (!file && !previewUrl) return;
+                  if (isPanning && e.touches.length === 1 && drawToolMode === 'view') {
+                    const touch = e.touches[0];
+                    setPosition({
+                      x: touch.clientX - panStart.x,
+                      y: touch.clientY - panStart.y
+                    });
+                  }
+                }}
+                onTouchEnd={() => {
+                  setIsPanning(false);
                 }}
               >
-                <span>📈 工程負荷試算與大金配機建議表</span>
-              </button>
+                {isDragOver && (
+                  <div style={{
+                    position: 'absolute',
+                    top: 0, left: 0, right: 0, bottom: 0,
+                    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    zIndex: 10,
+                    color: '#34d399',
+                    fontSize: '15px',
+                    fontWeight: 'bold',
+                    gap: '8px',
+                    pointerEvents: 'none'
+                  }}>
+                    <span style={{ fontSize: '32px' }}>📥</span>
+                    鬆開滑鼠以載入此檔案
+                  </div>
+                )}
 
-              {/* 🎯 依使用者需求：冷媒流程圖僅 VRV 系統才需要提供，若選定系統只有 SA 或 RA 時分頁隱藏 */}
-              {currentStep >= 5 && ((rows && rows.length > 0)
-                ? (rows.some(r => {
-                    const sys = (r.system_type || '').toUpperCase();
-                    if (sys === 'VRV') return true;
-                    if (!sys && (r.best_match_model?.startsWith('FX') || fastSystem === 'VRV')) return true;
-                    return false;
-                  }) || (outdoorGroups && outdoorGroups.some(g => (g.system_type || '').toUpperCase() === 'VRV')))
-                : (fastSystem === 'VRV')
-              ) && (
+                {previewUrl ? (
+                  <div
+                    ref={imgContainerRef}
+                    style={{
+                      position: 'relative',
+                      display: 'inline-flex',
+                      lineHeight: 0,
+                      fontSize: 0,
+                      transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
+                      transformOrigin: 'center center',
+                      transition: isPanning ? 'none' : 'transform 0.08s ease-out'
+                    }}
+                  >
+                    {file && file.type === "application/pdf" && previewUrl && !previewUrl.startsWith("data:image") ? (
+                      <object data={previewUrl} type="application/pdf" style={{ maxWidth: '100%', maxHeight: '100%', border: 'none', pointerEvents: 'none' }} />
+                    ) : (
+                      <img
+                        ref={imgRef}
+                        src={previewUrl}
+                        alt="Preview"
+                        draggable={false}
+                        onDragStart={(e) => e.preventDefault()}
+                        onLoad={() => {
+                          syncSize();
+                        }}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'fill',
+                          display: 'block',
+                          userSelect: 'none',
+                          WebkitUserDrag: 'none',
+                          WebkitUserSelect: 'none'
+                        }}
+                      />
+                    )}
+
+                    {/* 🎯 實時圖面純淨影像呈現 (完全接收 Gemini/後端 API 產出之半透明彩色遮罩合成圖與文字數據) */}
+                    <svg
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: '100%',
+                        pointerEvents: 'none'
+                      }}
+                      viewBox="0 0 1000 1000"
+                      preserveAspectRatio="none"
+                    >
+                      {/* 🎯 參考尺寸瞄準十字準心 (未點選起點前，游標跟隨精確指示基準點位置) */}
+                      {drawToolMode === 'scale' && scalePoints.length === 0 && mousePos && (
+                        <g key="scale_aim_cursor">
+                          <circle cx={mousePos[0]} cy={mousePos[1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
+                          <line x1={mousePos[0] - 8} y1={mousePos[1]} x2={mousePos[0] + 8} y2={mousePos[1]} stroke="#0284c7" strokeWidth="1.2" strokeDasharray="2 2" />
+                          <line x1={mousePos[0]} y1={mousePos[1] - 8} x2={mousePos[0]} y2={mousePos[1] + 8} stroke="#0284c7" strokeWidth="1.2" strokeDasharray="2 2" />
+                          <text x={mousePos[0] + 12} y={mousePos[1] + 4} fill="#0284c7" fontSize="13" fontWeight="bold">起點</text>
+                        </g>
+                      )}
+
+                      {/* 🎯 即時渲染放樣標定藍點與藍連線 (圓點大小一致，比照原起點縮小60%為r=3.2，顏色為藍色) */}
+                      {scalePoints.length > 0 && (
+                        <g key="scale_pt_a">
+                          <circle cx={scalePoints[0][0]} cy={scalePoints[0][1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
+                          <line x1={scalePoints[0][0]} y1={scalePoints[0][1]} x2={mousePos[0]} y2={mousePos[1]} stroke="#0284c7" strokeWidth="2.5" strokeDasharray="5 3" />
+                          <circle cx={mousePos[0]} cy={mousePos[1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
+                          <text x={scalePoints[0][0] + 12} y={scalePoints[0][1] + 5} fill="#0284c7" fontSize="14" fontWeight="bold">起點</text>
+                          {mousePos && (
+                            <text x={mousePos[0] + 12} y={mousePos[1] + 5} fill="#0284c7" fontSize="14" fontWeight="bold">終點</text>
+                          )}
+                        </g>
+                      )}
+
+                      {/* 🎯 即時渲染正在繪製的多邊形 PLine (連續紅線、紅頂點與鼠標跟隨紅線) */}
+                      {plinePoints.length > 0 && (
+                        <g key="active_pline">
+                          <polyline
+                            points={plinePoints.map(p => `${p[0]},${p[1]}`).join(' ')}
+                            fill="rgba(239, 68, 68, 0.25)"
+                            stroke="#ef4444"
+                            strokeWidth="3"
+                          />
+                          {/* 鼠標跟隨動態紅線 */}
+                          <line
+                            x1={plinePoints[plinePoints.length - 1][0]}
+                            y1={plinePoints[plinePoints.length - 1][1]}
+                            x2={mousePos[0]}
+                            y2={mousePos[1]}
+                            stroke="#ef4444"
+                            strokeWidth="3"
+                            strokeDasharray="5 3"
+                          />
+                          {plinePoints.map((p, i) => (
+                            <circle key={i} cx={p[0]} cy={p[1]} r="7" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
+                          ))}
+                          <circle cx={mousePos[0]} cy={mousePos[1]} r="6" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
+                        </g>
+                      )}
+
+                      {/* 🎯 即時劃出半透明多邊形色塊與空間名稱/面積標章 (選定面積範圍展示) */}
+                      {rows && rows.length > 0 && rows.map((row, idx) => {
+                        if (row.selected === false) return null;
+                        const poly = row.polygon || row.polygon_1000 || row.points || [];
+                        if (!poly || !Array.isArray(poly) || poly.length < 3) return null;
+
+                        const pointsStr = poly.map(pt => `${pt[0]},${pt[1]}`).join(" ");
+
+                        // 計算幾何中心點 (Centroid) 放樣標籤位置
+                        const sumX = poly.reduce((acc, pt) => acc + pt[0], 0);
+                        const sumY = poly.reduce((acc, pt) => acc + pt[1], 0);
+                        const centerX = Math.round(sumX / poly.length);
+                        const centerY = Math.round(sumY / poly.length);
+
+                        const color = OVERLAY_COLORS[idx % OVERLAY_COLORS.length];
+                        const colorHex = (row.box_color || color.border || "#FF8800").toUpperCase();
+                        const fillColor = row.box_color ? (row.box_color.startsWith('#') ? `${row.box_color}55` : row.box_color) : color.bg;
+
+                        return (
+                          <g key={`mask_zone_${idx}`}>
+                            <polygon
+                              points={pointsStr}
+                              fill={fillColor}
+                              stroke={colorHex}
+                              strokeWidth="3"
+                              strokeLinejoin="round"
+                            />
+                            <foreignObject
+                              x={centerX - 100}
+                              y={centerY - 16}
+                              width="200"
+                              height="32"
+                              style={{ overflow: 'visible', pointerEvents: 'none' }}
+                            >
+                              <div style={{
+                                backgroundColor: colorHex,
+                                color: '#ffffff',
+                                fontWeight: 'bold',
+                                fontSize: '11px',
+                                padding: '3px 8px',
+                                borderRadius: '12px',
+                                textAlign: 'center',
+                                boxShadow: '0 2px 8px rgba(0,0,0,0.6)',
+                                border: '1px solid #ffffff',
+                                whiteSpace: 'nowrap',
+                                display: 'inline-block'
+                              }}>
+                                {row.space_name || `空間 ${idx + 1}`} | {row.area_m2}㎡ / {row.area_ping}坪
+                              </div>
+                            </foreignObject>
+                          </g>
+                        );
+                      })}
+                      {/* 🎯 即時渲染正在按住拖曳的矩形框 */}
+                      {isRectDrawing && rectStart && rectCurrent && (
+                        <g key="active_rect">
+                          <rect
+                            x={Math.min(rectStart[0], rectCurrent[0])}
+                            y={Math.min(rectStart[1], rectCurrent[1])}
+                            width={Math.abs(rectCurrent[0] - rectStart[0])}
+                            height={Math.abs(rectCurrent[1] - rectStart[1])}
+                            fill="rgba(239, 68, 68, 0.35)"
+                            stroke="#ef4444"
+                            strokeWidth="3"
+                            strokeDasharray="6 3"
+                          />
+                        </g>
+                      )}
+
+                      {doorGapSettings.pickedLine && (
+                        <g key="door_calib_line">
+                          <line
+                            x1={doorGapSettings.pickedLine.p1[0]}
+                            y1={doorGapSettings.pickedLine.p1[1]}
+                            x2={doorGapSettings.pickedLine.p2[0]}
+                            y2={doorGapSettings.pickedLine.p2[1]}
+                            stroke="#0284c7"
+                            strokeWidth="2.5"
+                          />
+                          <circle cx={doorGapSettings.pickedLine.p1[0]} cy={doorGapSettings.pickedLine.p1[1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
+                          <circle cx={doorGapSettings.pickedLine.p2[0]} cy={doorGapSettings.pickedLine.p2[1]} r="3.2" fill="#0284c7" stroke="#ffffff" strokeWidth="1.2" />
+                          <foreignObject
+                            x={(doorGapSettings.pickedLine.p1[0] + doorGapSettings.pickedLine.p2[0]) / 2 - 75}
+                            y={(doorGapSettings.pickedLine.p1[1] + doorGapSettings.pickedLine.p2[1]) / 2 - 15}
+                            width="150"
+                            height="30"
+                            style={{ overflow: 'visible' }}
+                          >
+                            <div style={{
+                              backgroundColor: '#0284c7',
+                              color: '#ffffff',
+                              fontWeight: 'bold',
+                              fontSize: '11px',
+                              padding: '3px 8px',
+                              borderRadius: '12px',
+                              textAlign: 'center',
+                              boxShadow: '0 2px 8px rgba(0,0,0,0.6)',
+                              border: '1px solid #ffffff'
+                            }}>
+                              📏 放樣門寬基準 ({doorGapSettings.pickedLine.doorCm || 90}cm)
+                            </div>
+                          </foreignObject>
+                        </g>
+                      )}
+                    </svg>
+                  </div>
+                ) : (
+                  <div style={{ textAlign: 'center', padding: '20px', userSelect: 'none' }}>
+                    <div style={{ fontSize: '44px', marginBottom: '10px' }}>📁</div>
+                    <div style={{ color: '#38bdf8', fontSize: '18px', fontWeight: 'bold', marginBottom: '8px' }}>
+                      點擊此處選擇圖面檔案，或直接將檔案拖曳至此
+                    </div>
+                    <div style={{ color: '#94a3b8', fontSize: '14px' }}>
+                      支援格式：圖片 (JPG, PNG) 或 PDF 檔
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          );
+        })()}
+
+        {currentStep > 1 && (
+          <section className="table-section-card" style={{
+            ...styles.card,
+            minWidth: 0,
+            height: '100%',
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            padding: '10px 14px',
+            overflowY: 'auto',
+            overflowX: 'hidden'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px', flexShrink: 0 }}>
+              {/* 🎯 選型表 / 冷媒流程圖 / 全熱選型 分頁切換 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#0f172a', padding: '4px', borderRadius: '8px', border: '1px solid #1e293b' }}>
                 <button
                   type="button"
-                  onClick={() => setActiveTableTab('piping')}
+                  onClick={() => setActiveTableTab('selection')}
                   style={{
                     padding: '6px 14px',
                     borderRadius: '6px',
                     fontSize: '13px',
                     fontWeight: 'bold',
                     cursor: 'pointer',
-                    border: activeTableTab === 'piping' ? '1px solid #0284c7' : '1px solid transparent',
-                    backgroundColor: activeTableTab === 'piping' ? '#0284c7' : 'transparent',
-                    color: activeTableTab === 'piping' ? '#ffffff' : '#94a3b8',
+                    border: activeTableTab === 'selection' ? '1px solid #0284c7' : '1px solid transparent',
+                    backgroundColor: activeTableTab === 'selection' ? '#0284c7' : 'transparent',
+                    color: activeTableTab === 'selection' ? '#ffffff' : '#94a3b8',
                     transition: 'all 0.15s ease',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px'
                   }}
                 >
-                  <span>📐 製作冷媒流程圖</span>
+                  <span>📈 工程負荷試算與大金配機建議表</span>
                 </button>
-              )}
 
-              {/* 🎯 依使用者需求：全熱交換器選型平常先隱藏，當使用者選擇需要或手動開啟時才顯示 */}
-              {showHrvTab ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTableTab('hrv')}
-                    style={{
-                      padding: '6px 14px',
-                      borderRadius: '6px',
-                      fontSize: '13px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      border: activeTableTab === 'hrv' ? '1px solid #0284c7' : '1px solid transparent',
-                      backgroundColor: activeTableTab === 'hrv' ? '#0284c7' : 'transparent',
-                      color: activeTableTab === 'hrv' ? '#ffffff' : '#94a3b8',
-                      transition: 'all 0.15s ease',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    <span>🌀 全熱交換器選型</span>
-                  </button>
-                  <button
-                    type="button"
-                    title="隱藏全熱交換器選型"
-                    onClick={() => {
-                      setShowHrvTab(false);
-                      if (activeTableTab === 'hrv') setActiveTableTab('selection');
-                    }}
-                    style={{
-                      padding: '4px 6px',
-                      borderRadius: '4px',
-                      fontSize: '11px',
-                      cursor: 'pointer',
-                      border: 'none',
-                      backgroundColor: 'transparent',
-                      color: '#64748b',
-                      transition: 'color 0.15s ease'
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.color = '#ef4444'}
-                    onMouseLeave={e => e.currentTarget.style.color = '#64748b'}
-                  >
-                    ✕
-                  </button>
-                </div>
-              ) : (
-                currentStep >= 5 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowHrvTab(true);
-                      setActiveTableTab('hrv');
-                      setHrvState(prev => ({
-                        ...prev,
-                        hasCleared: false,
-                        selectedIndices: (prev.selectedIndices && prev.selectedIndices.length > 0) ? prev.selectedIndices : rows.map((_, i) => i)
-                      }));
-                      toast.info("🌀 已開啟全熱交換器選型！", { autoClose: 2000 });
-                    }}
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      cursor: 'pointer',
-                      border: '1px dashed #334155',
-                      backgroundColor: 'rgba(30, 41, 59, 0.3)',
-                      color: '#64748b',
-                      transition: 'all 0.15s ease',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}
-                    title="若本案有全熱換氣需求，可點此提前開啟"
-                  >
-                    <span>+ 全熱選型 (選配)</span>
-                  </button>
-                )
-              )}
-            </div>
-
-            {/* 🎯 右手邊：空間/負荷/方案即時統計與匯出報價單按鈕 (整合自原底欄) */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', color: '#94a3b8', backgroundColor: '#0f172a', padding: '5px 12px', borderRadius: '6px', border: '1px solid #1e293b' }}>
-                <span>規劃空間：<strong style={{ color: '#38bdf8' }}>{rows.length}</strong> 間</span>
-                <span>•</span>
-                <span>總需求：<strong style={{ color: '#a855f7' }}>{rows.reduce((acc, r) => acc + (parseFloat(r.cap_kw) || 0) * (parseInt(r.unit_count) || 1), 0).toFixed(1)}</strong> kW</span>
-                {currentStep === 5 && (
-                  <>
-                    <span>•</span>
-                    <span>控制方案：<strong style={{ color: '#f59e0b' }}>
-                      {selectedControlModes.includes('無') && selectedControlModes.length === 1
-                        ? '一般遙控器'
-                        : selectedControlModes.map(m => m === 'APP' ? 'APP' : (m === '集控' ? '集中控制器' : (m === '伶俐' ? '伶俐' : m))).join(' ＋ ')
-                      }
-                    </strong></span>
-                    {(selectedControlModes.includes('集控') || fastControlMode.includes('集控')) && (() => {
-                      const d3 = calculateD3NetStats(rows, selectedControllers);
-                      return (
-                        <>
-                          <span>•</span>
-                          <span>D3-NET：<strong style={{ color: '#38bdf8' }}>{d3.suggestedPorts} Port</strong></span>
-                        </>
-                      );
-                    })()}
-                    {(selectedControlModes.includes('伶俐') || fastControlMode.includes('伶俐')) && (
-                      <>
-                        <span>•</span>
-                        <span>伶俐：<strong style={{ color: '#10b981' }}>{selectedLingli.length} 項</strong></span>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* 🎯 匯出選機與報價表按鈕 */}
-              <button
-                type="button"
-                onClick={handleExportExcel}
-                disabled={exportLoading || rows.length === 0}
-                style={{
-                  backgroundColor: rows.length === 0 ? '#334155' : '#059669',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '6px 16px',
-                  borderRadius: '6px',
-                  fontSize: '12.5px',
-                  fontWeight: 'bold',
-                  cursor: rows.length === 0 ? 'not-allowed' : 'pointer',
-                  boxShadow: rows.length === 0 ? 'none' : '0 2px 10px rgba(5, 150, 105, 0.4)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  transition: 'all 0.2s ease',
-                  whiteSpace: 'nowrap'
-                }}
-                title={rows.length === 0 ? "尚無空間可匯出" : "匯出完整選機表與設備報價單試算表"}
-              >
-                {exportLoading ? (
-                  <span>⏳ 正在產生檔案...</span>
-                ) : (
-                  <span>📊 匯出完整選機與報價表 (.xlsx)</span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* 🎯 Tab 1: 工程負荷試算與大金配機建議表 */}
-          {activeTableTab === 'selection' && (
-            <>
-              {/* 🎯 全域設備規格與批次套用面板 */}
-          {(
-            <div style={{
-              backgroundColor: '#0f172a',
-              border: '1px solid #1e293b',
-              borderRadius: '8px',
-              padding: '8px 12px',
-              marginBottom: '10px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              flexWrap: 'wrap',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.3)'
-            }}>
-              {/* 🎯 步驟二提示 */}
-              {currentStep === 2 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#38bdf8', fontSize: '13px', fontWeight: 'bold' }}>
-                  <span>🔥 步驟二：冷房負荷估算，可微調各空間之基準、環境偏置與特殊熱源。</span>
-                </div>
-              )}
-
-              {/* 🎯 1. 系統 (RA / SA / VRV) - 僅在第三步室內機選用顯示 */}
-              {currentStep === 3 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>系統:</span>
-                  <select
-                    value={fastSystem}
-                    onChange={(e) => {
-                      const sysVal = e.target.value;
-                      setFastSystem(sysVal);
-                      const cascadeList = DYNAMIC_EQUIPMENT_CASCADE[sysVal] || [];
-                      const defaultSeries = cascadeList[0]?.series || '';
-                      setFastSeries(defaultSeries);
-
-                      let autoUnitType = '';
-                      if (sysVal === 'RA') {
-                        autoUnitType = '壁掛式';
-                      } else if (sysVal === 'VRV') {
-                        const sObj = cascadeList.find(s => s.series === defaultSeries);
-                        autoUnitType = sObj?.types?.[0] || '壁掛式';
-                      }
-                      setFastUnitType(autoUnitType);
-
-                      const hasSelected = rows.some(r => r.selected);
-                      const syncedRows = rows.map(r => {
-                        if (!hasSelected || r.selected) {
-                          const demandKcal = r.total_cooling_demand || (r.area_ping * (r.calc_basis || 500));
-                          const autoMatch = clientSideSelectEquipment(demandKcal, sysVal, defaultSeries, autoUnitType, r.power_supply || fastOutdoorPower);
-                          const inPrice = lookupIndoorPrice(autoMatch.model);
-                          return {
-                            ...r,
-                            system_type: sysVal,
-                            series: defaultSeries,
-                            unit_type: autoMatch.unit_type || autoUnitType,
-                            best_match_model: autoMatch.model,
-                            unit_count: autoMatch.qty || 1,
-                            cap_kw: autoMatch.cap,
-                            indoor_price: inPrice,
-                            price: inPrice,
-                            outdoor_model: autoMatch.outdoor_model || ''
-                          };
-                        }
-                        return r;
-                      });
-
-                      const { updatedRows, groups } = autoGroupAllRows(syncedRows, sysVal, defaultSeries, fastOutdoorType, fastOutdoorPower, autoUnitType);
-                      setRows(updatedRows);
-                      setOutdoorGroups(groups);
-                    }}
-                    style={{ backgroundColor: '#1e293b', color: fastSystem ? '#38bdf8' : '#94a3b8', border: '1px solid #334155', padding: '4px 8px', borderRadius: '6px', fontSize: '12.5px', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    <option value=""></option>
-                    <option value="RA">RA (家用)</option>
-                    <option value="SA">SA (商用)</option>
-                    <option value="VRV">VRV</option>
-                  </select>
-                </div>
-              )}
-
-              {/* 🎯 2. 系列別 - 僅在第三步室內機選用顯示 */}
-              {currentStep === 3 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>系列別:</span>
-                  <select
-                    value={fastSeries}
-                    onChange={(e) => {
-                      const seriesVal = e.target.value;
-                      setFastSeries(seriesVal);
-
-                      let autoUnitType = '';
-                      if (fastSystem === 'RA') {
-                        if (seriesVal === '隱藏風管系列') {
-                          autoUnitType = '吊隱式';
-                        } else if (seriesVal === '家用MULTI系列' || seriesVal === 'SUPER MULTI系列') {
-                          autoUnitType = '壁掛式';
-                        } else if (seriesVal) {
-                          autoUnitType = '壁掛式';
-                        }
-                      } else if (fastSystem === 'SA') {
-                        autoUnitType = '';
-                      } else if (fastSystem === 'VRV') {
-                        const cascadeList = DYNAMIC_EQUIPMENT_CASCADE['VRV'] || [];
-                        const seriesObj = cascadeList.find(s => s.series === seriesVal);
-                        if (seriesObj && seriesObj.types && seriesObj.types.length > 0) {
-                          autoUnitType = seriesObj.types[0];
-                        }
-                      }
-                      setFastUnitType(autoUnitType);
-
-                      const hasSelected = rows.some(r => r.selected);
-                      const syncedRows = rows.map(r => {
-                        if (!hasSelected || r.selected) {
-                          const targetSys = r.system_type || fastSystem;
-                          const demandKcal = r.total_cooling_demand || (r.area_ping * (r.calc_basis || 500));
-                          const autoMatch = clientSideSelectEquipment(demandKcal, targetSys, seriesVal, autoUnitType, r.power_supply || fastOutdoorPower);
-                          const inPrice = lookupIndoorPrice(autoMatch.model);
-                          return {
-                            ...r,
-                            series: seriesVal,
-                            unit_type: autoMatch.unit_type || autoUnitType,
-                            best_match_model: autoMatch.model,
-                            unit_count: autoMatch.qty || 1,
-                            cap_kw: autoMatch.cap,
-                            indoor_price: inPrice,
-                            price: inPrice,
-                            outdoor_model: autoMatch.outdoor_model || ''
-                          };
-                        }
-                        return r;
-                      });
-
-                      const { updatedRows, groups } = autoGroupAllRows(syncedRows, fastSystem, seriesVal, fastOutdoorType, fastOutdoorPower, autoUnitType, true, true);
-                      setRows(updatedRows);
-                      setOutdoorGroups(groups);
-                    }}
-                    style={{ backgroundColor: '#1e293b', color: fastSeries ? '#f59e0b' : '#94a3b8', border: '1px solid #334155', padding: '4px 8px', borderRadius: '6px', fontSize: '12.5px', fontWeight: 'bold', cursor: 'pointer' }}
-                  >
-                    <option value=""></option>
-                    {(DYNAMIC_EQUIPMENT_CASCADE[fastSystem] || []).map((item, idx) => (
-                      <option key={idx} value={item.series}>{item.series}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {/* 🎯 3. 室內機型式 - 僅在第三步室內機選用顯示 */}
-              {currentStep === 3 && (() => {
-                const cascadeList = DYNAMIC_EQUIPMENT_CASCADE[fastSystem] || [];
-                const seriesObj = cascadeList.find(s => s.series === fastSeries);
-                const validTypes = seriesObj?.types || ["壁掛式"];
-                const isUnitTypeLocked = Boolean(
-                  fastSeries && (
-                    (fastSystem === 'RA' && !['家用MULTI系列', 'SUPER MULTI系列'].includes(fastSeries)) ||
-                    (fastSystem === 'VRV' && validTypes.length === 1)
-                  )
-                );
-
-                return (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>室內機型式:</span>
-                    <select
-                      value={fastUnitType}
-                      disabled={isUnitTypeLocked}
-                      onChange={(e) => {
-                        const unitVal = e.target.value;
-                        setFastUnitType(unitVal);
-
-                        const hasSelected = rows.some(r => r.selected);
-                        const syncedRows = rows.map(r => {
-                          if (!hasSelected || r.selected) {
-                            const targetSys = r.system_type || fastSystem;
-                            const targetSeries = r.series || fastSeries;
-                            const demandKcal = r.total_cooling_demand || (r.area_ping * (r.calc_basis || 500));
-                            const autoMatch = clientSideSelectEquipment(demandKcal, targetSys, targetSeries, unitVal, r.power_supply || fastOutdoorPower);
-                            const inPrice = lookupIndoorPrice(autoMatch.model);
-                            return {
-                              ...r,
-                              unit_type: autoMatch.unit_type || unitVal,
-                              best_match_model: autoMatch.model,
-                              unit_count: autoMatch.qty || 1,
-                              cap_kw: autoMatch.cap,
-                              indoor_price: inPrice,
-                              price: inPrice,
-                              outdoor_model: autoMatch.outdoor_model || ''
-                            };
-                          }
-                          return r;
-                        });
-
-                        const { updatedRows, groups } = autoGroupAllRows(syncedRows, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, unitVal, false, true);
-                        setRows(updatedRows);
-                        setOutdoorGroups(groups);
-                      }}
-                      title={isUnitTypeLocked ? `此系列型式已確定為 [${fastUnitType}] (自動鎖定，不可編輯)` : "請選擇室內機型式"}
-                      style={{
-                        backgroundColor: isUnitTypeLocked ? '#334155' : '#1e293b',
-                        color: isUnitTypeLocked ? '#94a3b8' : (fastUnitType ? '#34d399' : '#94a3b8'),
-                        border: isUnitTypeLocked ? '1px solid #475569' : '1px solid #334155',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        fontSize: '12.5px',
-                        fontWeight: 'bold',
-                        cursor: isUnitTypeLocked ? 'not-allowed' : 'pointer',
-                        opacity: isUnitTypeLocked ? 0.8 : 1
-                      }}
-                    >
-                      <option value=""></option>
-                      {validTypes.map((t, idx) => (
-                        <option key={idx} value={t}>{t}</option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })()}
-
-              {/* 🎯 4. 室外機型式 - 僅在第四步室外機選用時顯示 (解鎖支援下拉式自由修改) */}
-              {currentStep === 4 && (() => {
-                return (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>室外機型式:</span>
-                    <select
-                      value={fastOutdoorType || '側吹單風扇'}
-                      onChange={(e) => handleFastOutdoorTypeChange(e.target.value)}
-                      title="請自由選擇室外機型式"
-                      style={{
-                        backgroundColor: '#1e293b',
-                        color: fastOutdoorType ? '#a855f7' : '#94a3b8',
-                        border: '1px solid #334155',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        fontSize: '12.5px',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        opacity: 1
-                      }}
-                    >
-                      <option value="側吹單風扇">側吹單風扇</option>
-                      <option value="側吹雙風扇">側吹雙風扇</option>
-                      <option value="冷專上吹型">冷專上吹型</option>
-                      <option value="冷暖上吹型">冷暖上吹型</option>
-                    </select>
-                  </div>
-                );
-              })()}
-
-              {/* 🎯 5. 室外機電源 - 僅在第四步室外機選用時顯示 (解鎖支援下拉式自由修改) */}
-              {currentStep === 4 && (() => {
-                return (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>室外機電源:</span>
-                    <select
-                      value={fastOutdoorPower || '1φ, 220V, 60Hz'}
-                      onChange={(e) => handleFastOutdoorPowerChange(e.target.value)}
-                      title="請自由選擇室外機電源"
-                      style={{
-                        backgroundColor: '#1e293b',
-                        color: fastOutdoorPower ? '#eab308' : '#94a3b8',
-                        border: '1px solid #334155',
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        fontSize: '12.5px',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        opacity: 1
-                      }}
-                    >
-                      <option value="1φ, 220V, 60Hz">1φ, 220V, 60Hz</option>
-                      <option value="3φ, 3P, 220V, 60Hz">3φ, 3P, 220V, 60Hz</option>
-                      <option value="3φ, 4P, 380V, 60Hz">3φ, 4P, 380V, 60Hz</option>
-                    </select>
-                  </div>
-                );
-              })()}
-
-              {/* 🎯 操作按鈕區 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexWrap: 'wrap' }}>
-                {/* 🎯 第2步負荷估算完成後前往第3步 */}
-                {currentStep === 2 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentStep(3);
-                      toast.success('✨ 負荷估算確認無誤！進入第三步：室內機選用');
-                    }}
-                    title="確定負荷估算，前往第三步室內機選用"
-                    style={{
-                      backgroundColor: '#10b981',
-                      color: '#ffffff',
-                      border: 'none',
-                      padding: '6px 18px',
-                      borderRadius: '6px',
-                      fontSize: '13px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 10px rgba(16, 185, 129, 0.4)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      transition: 'all 0.2s ease'
-                    }}
-                  >
-                    <span>確定（前往第三步：室內機選用 ➔）</span>
-                  </button>
-                )}
-
-                {/* 🎯 第3步室內機選用完成後前往第4步 */}
-                {currentStep === 3 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!userHasCustomGroups || rows.some(r => (r.system_type === 'VRV' || fastSystem === 'VRV') && !r.outdoorGroupId)) {
-                        const { updatedRows, groups } = autoGroupAllRows(rows, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
-                        setRows(updatedRows);
-                        setOutdoorGroups(groups);
-                      }
-                      setCurrentStep(4);
-                      toast.success('✨ 室內機已確定！進入第四步：室外機選用');
-                    }}
-                    style={{
-                      backgroundColor: '#0284c7',
-                      color: '#ffffff',
-                      border: 'none',
-                      padding: '6px 18px',
-                      borderRadius: '6px',
-                      fontSize: '13px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 8px rgba(2, 132, 199, 0.4)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    室內機確認無誤，前往「第四步：室外機選用」➔
-                  </button>
-                )}
-
-                {/* 🎯 第4步室外機選用完成後前往第5步 */}
-                {currentStep === 4 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCurrentStep(5);
-                      toast.success('✨ 室外機已確定！進入第五步：控制需求');
-                    }}
-                    style={{
-                      backgroundColor: '#0284c7',
-                      color: '#ffffff',
-                      border: 'none',
-                      padding: '6px 18px',
-                      borderRadius: '6px',
-                      fontSize: '13px',
-                      fontWeight: 'bold',
-                      cursor: 'pointer',
-                      boxShadow: '0 2px 8px rgba(2, 132, 199, 0.4)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px'
-                    }}
-                  >
-                    室外機確認無誤，前往「第五步：控制需求」➔
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* 🎯 第五步專屬視圖：控制需求 (無 / APP / 集控) */}
-          {currentStep === 5 && (
-            <div style={{
-              backgroundColor: '#0b1329',
-              border: '1.5px solid #38bdf8',
-              borderRadius: '8px',
-              padding: '8px 12px',
-              marginBottom: '8px',
-              boxShadow: '0 2px 10px rgba(0,0,0,0.4)',
-              flexShrink: 0
-            }}>
-              <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#38bdf8', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span>📱 第五步：控制需求</span>
-                <span style={{ fontSize: '12px', color: '#94a3b8' }}>(支援複選：集中控制器與伶俐智能管理可同時選用，共同納入選機報價清冊)</span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px' }}>
-                {[
-                  { mode: '無', title: '無需求', desc: '標準配置：各空間採用標準紅外線無線遙控器或有線液晶遙控器。', color: '#64748b' },
-                  { mode: 'APP', title: 'APP 遠端控制', desc: '智慧升級：選配 Daikin Mobile Controller，走 Wi-Fi 無線架構，手機平板遠端遙控與定時。', color: '#0284c7' },
-                  { mode: '集控', title: '集中控制器', desc: '商用集控：選配 Daikin 集中控制盤或 Intelligent Touch Manager (iTM) 集中監控各樓層。', color: '#8b5cf6' },
-                  { mode: '伶俐', title: '伶俐智能管理', desc: '智慧節能：選配大金伶俐智控管理器 (DCPF01/DCPH01H)，提供智慧雲端能耗管理與排程。', color: '#10b981' }
-                ].map(opt => {
-                  const isChecked = selectedControlModes.includes(opt.mode);
-                  const isAppActive = selectedControlModes.includes('APP');
-                  const isDisabled = (opt.mode === '集控' && isAppActive);
-
-                  return (
-                    <div
-                      key={opt.mode}
-                      onClick={() => {
-                        if (isDisabled) {
-                          toast.warn('⚠️ 走 APP Wi-Fi 無線架構時不需/不可搭配集中控制器！');
-                          return;
-                        }
-                        handleToggleControlMode(opt.mode);
-                      }}
-                      style={{
-                        padding: '6px 10px',
-                        borderRadius: '6px',
-                        border: isDisabled ? '1px dashed #64748b' : (isChecked ? `2px solid ${opt.color}` : '1px solid #334155'),
-                        backgroundColor: isDisabled ? '#1e293b' : (isChecked ? 'rgba(2, 132, 199, 0.15)' : '#1e293b'),
-                        cursor: isDisabled ? 'not-allowed' : 'pointer',
-                        opacity: isDisabled ? 0.45 : 1,
-                        transition: 'all 0.15s ease',
-                        boxShadow: (isChecked && !isDisabled) ? `0 0 10px ${opt.color}55` : 'none',
-                        position: 'relative'
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '3px' }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ fontSize: '21px', fontWeight: 'bold', color: isDisabled ? '#94a3b8' : (isChecked ? '#38bdf8' : '#f8fafc'), lineHeight: 1.2 }}>
-                            {opt.title}
-                          </span>
-                          {isDisabled && (
-                            <span style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '3px', backgroundColor: '#334155', color: '#f87171', border: '1px solid #64748b' }}>
-                              🚫 無線架構免用
-                            </span>
-                          )}
-                          {!isDisabled && isChecked && opt.mode !== '無' && (
-                            <span style={{ fontSize: '10.5px', padding: '1px 5px', borderRadius: '3px', backgroundColor: `${opt.color}33`, color: opt.color, border: `1px solid ${opt.color}` }}>
-                              已啟用
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '11.5px', color: isDisabled ? '#64748b' : '#94a3b8', lineHeight: '1.3' }}>
-                        {opt.desc}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* 🎯 APP 遠端控制 Wi-Fi 無線架構提醒詞 Banner */}
-              {selectedControlModes.includes('APP') && (
-                <div style={{
-                  marginTop: '8px',
-                  padding: '8px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(2, 132, 199, 0.12)',
-                  border: '1.5px solid #0284c7',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  boxShadow: '0 2px 8px rgba(2, 132, 199, 0.2)'
-                }}>
-                  <span style={{ fontSize: '20px', flexShrink: 0 }}>💡</span>
-                  <div style={{ fontSize: '12.5px', color: '#e0f2fe', lineHeight: '1.45' }}>
-                    <strong style={{ color: '#38bdf8' }}>【Wi-Fi 無線架構提醒】：</strong>
-                    目前已選用 <strong>APP 遠端控制</strong>（走 Wi-Fi 無線架構，各室內機選配無線控制模組/APP卡）。
-                    若同步選用「<strong>伶俐智能管理</strong>」，設備將透過同區域網路 Wi-Fi 直接連線，
-                    <strong style={{ color: '#facc15' }}>無需外加 DCPA01 轉接器與 DCS301B61 集中控制器</strong>！
-                    系統已自動將不適用的集中控制器與 DCPA01 轉接器標示為<span style={{ color: '#f87171', fontWeight: 'bold' }}>灰底鎖定</span>，避免重複選購。
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-
-
-          <div
-            className="table-scroll-container"
-            onContextMenu={(e) => handleTableContextMenu(e, null)}
-            style={{
-              flex: currentStep === 5 ? 'none' : 1,
-              maxHeight: currentStep === 5 ? '115px' : 'none',
-              minHeight: 0,
-              overflowX: 'auto',
-              overflowY: 'auto',
-              borderRadius: '8px',
-              border: '1px solid #334155',
-              backgroundColor: '#0b1329',
-              position: 'relative',
-              marginBottom: currentStep === 5 ? '6px' : 0
-            }}
-          >
-            <table style={styles.table}>
-              <thead>
-                <tr>
-                  <th style={{ ...styles.th, position: 'sticky', left: 0, top: 0, zIndex: 30, backgroundColor: '#1e293b', width: '34px', minWidth: '34px', maxWidth: '34px', padding: '6px 2px', textAlign: 'center' }}>
-                    <input
-                      type="checkbox"
-                      checked={rows.length > 0 && rows.every(r => r.selected)}
-                      onChange={(e) => toggleAllSelections(e.target.checked)}
-                      disabled={rows.length === 0}
-                      title="全選 / 全不選"
-                      style={{ cursor: 'pointer', scale: '1.05' }}
-                    />
-                  </th>
-                  <th style={{
-                    ...styles.th,
-                    position: 'sticky',
-                    left: '34px',
-                    top: 0,
-                    zIndex: 30,
-                    backgroundColor: '#1e293b',
-                    width: currentStep === 1 ? '135px' : '106px',
-                    minWidth: currentStep === 1 ? '135px' : '106px',
-                    maxWidth: currentStep === 1 ? '140px' : '110px',
-                    padding: '6px 4px'
-                  }}>
-                    空間名稱
-                  </th>
-
-                  {/* 🎯 空間拆分按鈕獨立欄位：當有超過 30m2 空間或已拆分空間時才出現，沒有就隱藏 */}
-                  {hasSplitEligibleSpace && (
-                    <th style={{
-                      ...styles.th,
-                      position: 'sticky',
-                      left: currentStep === 1 ? '169px' : '140px',
-                      top: 0,
-                      zIndex: 30,
-                      backgroundColor: '#1e293b',
-                      width: '62px',
-                      minWidth: '62px',
-                      maxWidth: '62px',
-                      padding: '6px 2px',
-                      textAlign: 'center',
-                      fontSize: '12px'
-                    }}>
-                      空間拆分
-                    </th>
-                  )}
-                  
-                  {/* 🎯 系統規格：僅第 3 步室內機選用時顯示 */}
-                  {currentStep === 3 && (
-                    <th style={{ ...styles.th, position: 'sticky', left: `${140 + splitColWidth}px`, top: 0, zIndex: 30, backgroundColor: '#1e293b', width: '65px', minWidth: '65px', padding: '6px 2px', textAlign: 'center' }}>系統規格</th>
-                  )}
-
-                  {/* 🎯 面積(㎡/坪數)：Sticky 固定 */}
-                  <th style={{
-                    ...styles.th,
-                    position: 'sticky',
-                    left: currentStep === 1 ? `${169 + splitColWidth}px` : (currentStep === 3 ? `${205 + splitColWidth}px` : `${140 + splitColWidth}px`),
-                    top: 0,
-                    zIndex: 30,
-                    backgroundColor: '#1e293b',
-                    width: '108px',
-                    minWidth: '108px',
-                    boxShadow: '4px 0 8px rgba(0,0,0,0.6)',
-                    textAlign: 'center',
-                    padding: '6px 4px'
-                  }}>
-                    面積(㎡/坪數)
-                  </th>
-
-                  {/* 🎯 第 2 步負荷估算時專屬欄位：基準、環境加成百分比偏置 (已整合特殊熱源) */}
-                  {currentStep === 2 && (
-                    <>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, minWidth: '95px' }}>基準(kcal/h/坪)</th>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, minWidth: '380px' }}>環境加成百分比偏置</th>
-                    </>
-                  )}
-
-                  {/* 🎯 總需求欄位 */}
-                  <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#f59e0b', textAlign: 'center', minWidth: '110px' }}>
-                    總需求
-                  </th>
-
-                  {/* 🎯 第 3 步室內機選用時專屬欄位：室內機系列別、室內機型式 */}
-                  {currentStep === 3 && (
-                    <>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#f59e0b', minWidth: '105px' }}>室內機系列別</th>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#34d399', minWidth: '80px' }}>室內機型式</th>
-                    </>
-                  )}
-
-                  {/* 🎯 室內機型號、單機能力、台數、總冷房能力：自第 3 步室內機選用開始顯示 */}
-                  {currentStep >= 3 && (
-                    <>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, minWidth: '120px' }}>室內機型號</th>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#38bdf8', backgroundColor: '#1e293b', minWidth: '65px', textAlign: 'center' }}>單機能力</th>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, minWidth: '45px', textAlign: 'center' }}>台數</th>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#a855f7', minWidth: '75px', textAlign: 'center' }}>總冷房能力</th>
-                    </>
-                  )}
-
-                  {/* 🎯 室外機欄位：自第 4 步室外機選用開始顯示 */}
-                  {currentStep >= 4 && (
-                    <>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#38bdf8', backgroundColor: '#1e293b', minWidth: '130px' }}>室外機型號</th>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#eab308', backgroundColor: '#1e293b', minWidth: '135px', textAlign: 'center' }}>室外機電源</th>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#34d399', backgroundColor: '#1e293b', minWidth: '50px', textAlign: 'center' }}>室外機台數</th>
-                      <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#a855f7', backgroundColor: '#1e293b', minWidth: '75px', textAlign: 'center' }}>室外機冷房能力</th>
-                      {(fastSystem === 'VRV' || rows.some(r => r.system_type === 'VRV')) && (
-                        <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#34d399', backgroundColor: '#1e293b', minWidth: '80px', textAlign: 'center' }}>連結率 (%)</th>
-                      )}
-                    </>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr><td colSpan={currentStep === 2 ? 6 : (currentStep === 3 ? 11 : ((fastSystem === "VRV" || rows.some(r => r.system_type === "VRV")) ? 13 : 12))} style={{ textAlign: 'center', padding: '50px', color: '#94a3b8' }}>🔄 正在啟用雙軌影像引擎分析，請稍候...</td></tr>
-                ) : rows.length === 0 ? (
-                  <tr><td colSpan={currentStep === 2 ? 6 : (currentStep === 3 ? 11 : ((fastSystem === "VRV" || rows.some(r => r.system_type === "VRV")) ? 13 : 12))} style={{ textAlign: 'center', padding: '30px', color: '#475569' }}>暫無數據。請上傳圖面並執行解析。</td></tr>
-                ) : (
-                  (() => {
-                    // 🎯 預先歸納未分配群組的 VRV 空間（確保 VRV 系統預設必定屬於同一套系統，避免被拆散為多台 1對1）
-                    const defaultVrvIndices = rows.map((r, i) => {
-                      const g = outdoorGroups.find(grp => grp.id === r.outdoorGroupId);
-                      const isV = (r.system_type === 'VRV' || (!r.system_type && fastSystem === 'VRV') || (r.best_match_model && r.best_match_model.startsWith('FX')));
-                      return (isV && !g) ? i : null;
-                    }).filter(i => i !== null);
-
-                    let fallbackVrvCard = null;
-                    if (defaultVrvIndices.length > 0) {
-                      const vrvSpaces = defaultVrvIndices.map(i => rows[i]);
-                      const sumIndoorIndex = vrvSpaces.reduce((acc, sp) => acc + (lookupIndoorCapIndex(sp.best_match_model) * (sp.unit_count || 1)), 0);
-                      const targetPwr = fastOutdoorPower || '3φ, 4P, 380V, 60Hz';
-                      let candidates = getOutdoorModelsForSystem('VRV', fastSeries || '低靜壓(無排水泵)', targetType, targetPwr);
-                      if (!candidates || candidates.length === 0) {
-                        candidates = getOutdoorModelsForSystem('VRV', '', targetType, targetPwr);
-                      }
-                      if (!candidates || candidates.length === 0) {
-                        candidates = OUTDOOR_UNITS_DB.filter(m => m.system === 'VRV' && (!targetType || m.outdoor_type === targetType) && (!targetPwr || m.power_supply === targetPwr));
-                      }
-                      const sortedCandidates = [...candidates].sort((a, b) => (a.cap_index || a.cap_kw * 10) - (b.cap_index || b.cap_kw * 10));
-                      const matchedOutdoor = sortedCandidates.find(m => {
-                        const outCapIdx = m.cap_index || (m.cap_kw * 10);
-                        return ((sumIndoorIndex / outCapIdx) * 100.0) <= 130.0;
-                      }) || sortedCandidates[sortedCandidates.length - 1] || { model: 'RXYMQ8TYLT', cap_kw: 20.0, cap_index: 180.0 };
-
-                      fallbackVrvCard = {
-                        id: '__fallback_vrv_system__',
-                        name: `VRV 系統 (${matchedOutdoor.model})`,
-                        system_type: 'VRV',
-                        outdoor_model: matchedOutdoor.model,
-                        outdoor_cap_kw: matchedOutdoor.cap_kw,
-                        outdoor_cap_index: matchedOutdoor.cap_index || (matchedOutdoor.cap_kw * 10),
-                        outdoor_count: 1,
-                        outdoor_price: lookupOutdoorPrice(matchedOutdoor.model),
-                        power_supply: targetPwr,
-                        color: GROUP_COLOR_PALETTE[0] || { bg: 'rgba(59, 130, 246, 0.32)', border: '#3b82f6' },
-                        space_indices: defaultVrvIndices,
-                        isFallback: true
-                      };
-                    }
-
-                    return rows.map((row, index) => {
-                      const isFallbackVrv = defaultVrvIndices.includes(index);
-                      const gCard = outdoorGroups.find(g => g.id === row.outdoorGroupId) || (isFallbackVrv ? fallbackVrvCard : null);
-                      const SOLID_GROUP_BGS = {
-                        'rgba(59, 130, 246, 0.32)': '#132247',
-                        'rgba(16, 185, 129, 0.32)': '#0c2e24',
-                        'rgba(245, 158, 11, 0.32)': '#33240d',
-                        'rgba(236, 72, 153, 0.32)': '#331326',
-                        'rgba(139, 92, 246, 0.32)': '#22153b',
-                        'rgba(6, 182, 212, 0.32)':  '#092933',
-                        'rgba(249, 115, 22, 0.32)': '#331a0c',
-                        'rgba(168, 85, 247, 0.32)': '#28143b',
-                      };
-                      const solidRowBg = (gCard && gCard.color) ? (SOLID_GROUP_BGS[gCard.color.bg] || '#111e38') : (index % 2 === 1 ? '#0f172a' : '#0b1329');
-                      const rowColorStyle = (gCard && gCard.color) ? {
-                        backgroundColor: gCard.color.bg || 'transparent',
-                        borderLeft: `4px solid ${gCard.color.border || '#3b82f6'}`
-                      } : {};
-                      const isVRV = (row.system_type === 'VRV' || (!row.system_type && fastSystem === 'VRV') || gCard?.system_type === 'VRV' || isFallbackVrv);
-
-                    return (
-                      <tr
-                        key={index}
-                        draggable={true}
-                        onDragStart={(e) => handleRowDragStart(e, index)}
-                        onDragOver={(e) => handleRowDragOver(e, index)}
-                        onDrop={(e) => handleRowDrop(e, index)}
-                        onDragEnd={handleRowDragEnd}
-                        onContextMenu={(e) => handleTableContextMenu(e, index)}
-                        onClick={(e) => {
-                          if (e.ctrlKey || e.metaKey) {
-                            lastCtrlPosRef.current = { x: e.clientX, y: e.clientY };
-                            hasCtrlClickedRef.current = true;
-                            handleCellChange(index, 'selected', !row.selected);
-                          }
-                        }}
-                        title="💡 提示：按滑鼠右鍵可選擇「🎯 套用至已勾選空間」或「🔗 併入同一台室外機」！按住 ⋮⋮ 可拖曳排序！"
-                        style={{
-                          opacity: draggedRowIndex === index ? 0.35 : (row.selected ? 1 : (gCard ? 0.9 : 0.45)),
-                          borderTop: dragOverRowIndex === index ? '3px solid #38bdf8' : undefined,
-                          backgroundColor: dragOverRowIndex === index ? 'rgba(56, 189, 248, 0.15)' : (rowColorStyle.backgroundColor || 'transparent'),
-                          transition: 'all 0.2s ease',
-                          cursor: 'grab',
-                          ...rowColorStyle
-                        }}
-                      >
-                        <td style={{ ...styles.td, position: 'sticky', left: 0, zIndex: 15, backgroundColor: solidRowBg, width: '34px', minWidth: '34px', maxWidth: '34px', padding: '6px 2px', textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={row.selected}
-                            onChange={(e) => {
-                              hasCtrlClickedRef.current = true;
-                              handleCellChange(index, 'selected', e.target.checked);
-                            }}
-                            onClick={(e) => {
-                              lastCtrlPosRef.current = { x: e.clientX, y: e.clientY };
-                              if (e.ctrlKey || e.metaKey) {
-                                hasCtrlClickedRef.current = true;
-                              }
-                            }}
-                            style={{ cursor: 'pointer', scale: '1.05' }}
-                          />
-                        </td>
-
-                        <td style={{
-                          ...styles.td,
-                          position: 'sticky',
-                          left: '34px',
-                          zIndex: 15,
-                          backgroundColor: solidRowBg,
-                          width: currentStep === 1 ? '135px' : '106px',
-                          minWidth: currentStep === 1 ? '135px' : '106px',
-                          maxWidth: currentStep === 1 ? '140px' : '110px',
-                          padding: '6px 4px',
-                          fontWeight: 'bold',
-                          color: '#34d399'
-                        }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%' }}>
-                            <input
-                              type="text"
-                              value={row.space_name || ''}
-                              onChange={(e) => handleCellChange(index, 'space_name', e.target.value)}
-                              placeholder="空間名稱"
-                              style={{
-                                backgroundColor: '#0f172a',
-                                border: row.splitGroupId ? '1.5px solid #0284c7' : '1px solid #34d399',
-                                color: row.splitGroupId ? '#38bdf8' : '#34d399',
-                                padding: '4px 6px',
-                                borderRadius: '4px',
-                                fontSize: '12.5px',
-                                fontWeight: 'bold',
-                                width: currentStep === 1 ? '98px' : '96px',
-                                boxSizing: 'border-box'
-                              }}
-                              disabled={!row.selected && !row.outdoorGroupId}
-                              title="可自由編輯空間名稱"
-                            />
-                            {currentStep === 1 && (
-                              <span
-                                style={{
-                                  cursor: 'grab',
-                                  color: '#38bdf8',
-                                  fontSize: '15px',
-                                  fontWeight: 'bold',
-                                  padding: '1px 2px',
-                                  userSelect: 'none'
-                                }}
-                                title="按住拖曳可調整此空間上下排序"
-                              >
-                                ⋮⋮
-                              </span>
-                            )}
-                          </div>
-                          {row.splitGroupId && (() => {
-                            const check = getSplitGroupCapCheck(row.splitGroupId);
-                            if (!check) return null;
-                            return (
-                              <div
-                                style={{
-                                  marginTop: '3px',
-                                  padding: '1px 4px',
-                                  borderRadius: '3px',
-                                  fontSize: '10px',
-                                  fontWeight: 'bold',
-                                  backgroundColor: check.isSatisfied ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.2)',
-                                  color: check.isSatisfied ? '#34d399' : '#f87171',
-                                  border: `1px solid ${check.isSatisfied ? '#10b981' : '#ef4444'}`,
-                                  whiteSpace: 'nowrap',
-                                  display: 'inline-block'
-                                }}
-                                title={`母空間總負荷基準：${check.parentDemandKw} kW，雙機合計能力：${check.totalCap} kW`}
-                              >
-                                {check.isSatisfied ? `✅ 雙機 ${check.totalCap}kW ≥ 總需求 ${check.parentDemandKw}kW` : `⚠️ 雙機 ${check.totalCap}kW < 總需求 ${check.parentDemandKw}kW`}
-                              </div>
-                            );
-                          })()}
-                        </td>
-
-                        {/* 🎯 空間拆分按鈕獨立欄位：當有超過 30m2 空間或已拆分空間時才出現，沒有就隱藏 */}
-                        {hasSplitEligibleSpace && (
-                          <td style={{
-                            ...styles.td,
-                            position: 'sticky',
-                            left: currentStep === 1 ? '169px' : '140px',
-                            zIndex: 15,
-                            backgroundColor: solidRowBg,
-                            width: '62px',
-                            minWidth: '62px',
-                            maxWidth: '62px',
-                            padding: '6px 2px',
-                            textAlign: 'center'
-                          }}>
-                            {(() => {
-                              if (row.splitGroupId) {
-                                return (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleMergeSplitSpaces(row.splitGroupId)}
-                                    title="點擊將外牆側與內側重新合併為單一空間"
-                                    style={{
-                                      backgroundColor: '#065f46',
-                                      color: '#a7f3d0',
-                                      border: '1px solid #10b981',
-                                      padding: '3px 5px',
-                                      borderRadius: '4px',
-                                      fontSize: '11px',
-                                      cursor: 'pointer',
-                                      fontWeight: 'bold',
-                                      whiteSpace: 'nowrap'
-                                    }}
-                                  >
-                                    🔗 合併
-                                  </button>
-                                );
-                              }
-                              if ((row.area_m2 >= 30) || (row.space_name && (row.space_name.includes('客餐廳') || row.space_name.includes('開放')))) {
-                                return (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSplitSpace(index)}
-                                    title="此空間面積超過 30㎡，點擊自動依外牆側/內側拆分為兩台室內機配置（維持平均負荷）"
-                                    style={{
-                                      backgroundColor: '#b45309',
-                                      color: '#fef3c7',
-                                      border: '1px solid #f59e0b',
-                                      padding: '3px 5px',
-                                      borderRadius: '4px',
-                                      fontSize: '11px',
-                                      cursor: 'pointer',
-                                      fontWeight: 'bold',
-                                      whiteSpace: 'nowrap'
-                                    }}
-                                  >
-                                    ✂️ 拆分2台
-                                  </button>
-                                );
-                              }
-                              return <span style={{ color: '#475569', fontSize: '13px' }}>-</span>;
-                            })()}
-                          </td>
-                        )}
-
-                        {currentStep === 3 && (
-                            <td style={{ ...styles.td, position: 'sticky', left: `${140 + splitColWidth}px`, zIndex: 15, backgroundColor: solidRowBg, width: '65px', minWidth: '65px', padding: '6px 2px', textAlign: 'center' }}>
-                              <select
-                                value={row.system_type || 'VRV'}
-                                onChange={(e) => handleCellChange(index, 'system_type', e.target.value)}
-                                style={{ ...styles.selectSys, padding: '3px 4px', fontSize: '12px' }}
-                              >
-                                <option value="RA">RA</option>
-                                <option value="SA">SA</option>
-                                <option value="VRV">VRV</option>
-                              </select>
-                            </td>
-                          )}
-
-                        <td style={{
-                          ...styles.td,
-                          position: 'sticky',
-                          left: currentStep === 1 ? `${169 + splitColWidth}px` : (currentStep === 3 ? `${205 + splitColWidth}px` : `${140 + splitColWidth}px`),
-                          zIndex: 15,
-                          backgroundColor: solidRowBg,
-                          width: '108px',
-                          minWidth: '108px',
-                          boxShadow: '4px 0 8px rgba(0,0,0,0.6)',
-                          textAlign: 'center',
-                          whiteSpace: 'nowrap',
-                          padding: '6px 4px'
-                        }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '13.5px', fontWeight: 'bold' }}>
-                            <span style={{ color: '#a7f3d0' }}>{row.area_m2} ㎡</span>
-                            <span style={{ color: '#64748b' }}>/</span>
-                            <span style={{ color: '#38bdf8' }}>{row.area_ping} 坪</span>
-                          </div>
-                        </td>
-
-                        {/* 🎯 第二步結束後進入第三步室外機選型時，自動隱藏負荷細項與總需求(kcal/h)以釋放表格寬度 */}
-                        {currentStep === 2 && (
-                            <>
-                              <td style={styles.td}>
-                                <input
-                                  type="number"
-                                  value={row.calc_basis}
-                                  onChange={(e) => handleCellChange(index, 'calc_basis', e.target.value)}
-                                  style={{
-                                    ...styles.inputNum,
-                                    color: row.is_unknown_space ? '#ef4444' : '#f8fafc',
-                                    fontWeight: row.is_unknown_space ? 'bold' : 'normal',
-                                    border: row.is_unknown_space ? '1px solid #ef4444' : '1px solid #475569'
-                                  }}
-                                />
-                                {row.splitGroupId && (() => {
-                                  const curParentKw = getSplitGroupCapCheck(row.splitGroupId)?.parentDemandKw || row.splitParentDemandKw || 0;
-                                  return (
-                                    <div style={{ fontSize: '10px', color: '#38bdf8', marginTop: '2px', whiteSpace: 'nowrap' }} title="拆分後維持母空間平均負荷基準">
-                                      平均負荷 (總需 {curParentKw}kW)
-                                    </div>
-                                  );
-                                })()}
-                              </td>
-
-                              <td style={styles.td}>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', maxWidth: '420px' }}>
-                                  {[
-                                    { label: '全內周(-10%)', key: '全內周' },
-                                    { label: '1面牆(-5%)', key: '1面牆' },
-                                    { label: '西曬(+6%)', key: '西曬' },
-                                    { label: '挑高(+4%)', key: '挑高' },
-                                    { label: '頂曬(+5%)', key: '頂曬' }
-                                  ].map((mod) => {
-                                    const isChecked = !!(row.modifiers && (
-                                      row.modifiers[mod.key] || 
-                                      (mod.key === '1面牆' && (row.modifiers['1面牆'] || row.modifiers['一面牆'] || row.modifiers['二面牆']))
-                                    ));
-                                    return (
-                                      <label
-                                        key={mod.key}
-                                        style={{
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: '4px',
-                                          fontSize: '12px',
-                                          backgroundColor: isChecked ? '#1e293b' : '#0f172a',
-                                          border: isChecked ? '1px solid #38bdf8' : '1px solid #334155',
-                                          color: isChecked ? '#38bdf8' : '#94a3b8',
-                                          padding: '3px 6px',
-                                          borderRadius: '4px',
-                                          cursor: 'pointer',
-                                          fontWeight: isChecked ? 'bold' : 'normal'
-                                        }}
-                                      >
-                                        <input
-                                          type="checkbox"
-                                          checked={isChecked}
-                                          onChange={(e) => {
-                                            const checked = e.target.checked;
-                                            handleCellChange(index, 'modifiers', checked, mod.key);
-                                            if (mod.key === '1面牆') {
-                                              handleCellChange(index, 'modifiers', checked, '二面牆');
-                                            }
-                                          }}
-                                        />
-                                        {mod.label}
-                                      </label>
-                                    );
-                                  })}
-
-                                  {/* 🎯 特殊熱源勾選項：未勾選時僅呈現標籤；勾選時標籤亮起並動態彈出輸入框 (自動取消前導 0) */}
-                                  {(() => {
-                                    const isSpecialHeatChecked = Boolean(row.has_special_heat || (parseFloat(row.special_kw) > 0));
-                                    let rawVal = (row.special_kw !== undefined && row.special_kw !== null) ? String(row.special_kw) : '';
-                                    if (/^0+[1-9]/.test(rawVal)) {
-                                      rawVal = rawVal.replace(/^0+/, '');
-                                    }
-                                    const displayVal = (rawVal === '' && isSpecialHeatChecked) ? '' : rawVal;
-                                    return (
-                                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                        <label
-                                          style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '4px',
-                                            fontSize: '12px',
-                                            backgroundColor: isSpecialHeatChecked ? 'rgba(245, 158, 11, 0.25)' : '#0f172a',
-                                            border: isSpecialHeatChecked ? '1.5px solid #f59e0b' : '1px solid #334155',
-                                            color: isSpecialHeatChecked ? '#f59e0b' : '#94a3b8',
-                                            padding: '3px 6px',
-                                            borderRadius: '4px',
-                                            cursor: 'pointer',
-                                            fontWeight: isSpecialHeatChecked ? 'bold' : 'normal',
-                                            transition: 'all 0.2s ease',
-                                            boxShadow: isSpecialHeatChecked ? '0 0 6px rgba(245, 158, 11, 0.4)' : 'none'
-                                          }}
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={isSpecialHeatChecked}
-                                            onChange={(e) => {
-                                              const checked = e.target.checked;
-                                              handleCellChange(index, 'has_special_heat', checked);
-                                              if (!checked) {
-                                                handleCellChange(index, 'special_kw', 0);
-                                              } else if (!row.special_kw || parseFloat(row.special_kw) === 0) {
-                                                handleCellChange(index, 'special_kw', '');
-                                              }
-                                            }}
-                                            style={{ cursor: 'pointer' }}
-                                          />
-                                          特殊熱源
-                                        </label>
-
-                                        {isSpecialHeatChecked && (
-                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: '2px' }}>
-                                            <input
-                                              type="number"
-                                              step="0.1"
-                                              min="0"
-                                              value={displayVal}
-                                              onChange={(e) => {
-                                                let val = e.target.value;
-                                                if (/^0+[1-9]/.test(val)) {
-                                                  val = val.replace(/^0+/, '');
-                                                }
-                                                handleCellChange(index, 'special_kw', val);
-                                              }}
-                                              onFocus={(e) => e.target.select()}
-                                              placeholder="0"
-                                              style={{
-                                                ...styles.inputNum,
-                                                width: '58px',
-                                                padding: '2px 4px',
-                                                fontSize: '12px',
-                                                fontWeight: 'bold',
-                                                color: '#f59e0b',
-                                                border: '1.5px solid #f59e0b',
-                                                backgroundColor: '#0b1329',
-                                                textAlign: 'center',
-                                                boxShadow: '0 0 6px rgba(245, 158, 11, 0.3)'
-                                              }}
-                                              title="請手動輸入特殊熱源數值 (以 0.1 kW 為單位)"
-                                              autoFocus
-                                            />
-                                            <span style={{ fontSize: '12px', color: '#f59e0b', fontWeight: 'bold' }}>kW</span>
-                                          </div>
-                                        )}
-                                      </div>
-                                    );
-                                  })()}
-                                </div>
-                              </td>
-                            </>
-                          )}
-
-                        <td style={{ ...styles.td, color: '#f59e0b', fontWeight: 'bold', fontSize: '12.5px', textAlign: 'center' }}>
-                          <div>{((row.total_cooling_demand || 0) / 860.0).toFixed(1)} kW</div>
-                          <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 'normal' }}>{Math.round(row.total_cooling_demand || 0).toLocaleString()} kcal/h</div>
-                          {row.splitGroupId && (() => {
-                            const curParentKw = getSplitGroupCapCheck(row.splitGroupId)?.parentDemandKw || row.splitParentDemandKw || 0;
-                            return (
-                              <div style={{ fontSize: '10px', color: '#38bdf8', marginTop: '1px' }}>
-                                (母空間總需: {curParentKw} kW)
-                              </div>
-                            );
-                          })()}
-                        </td>
-
-                        {currentStep === 3 && (
-                          <>
-                            <td style={styles.td}>
-                              {(() => {
-                                const cascadeList = DYNAMIC_EQUIPMENT_CASCADE[row.system_type || 'VRV'] || [];
-                                const validSeriesList = cascadeList.map(s => s.series);
-                                const currentSeries = (row.series && validSeriesList.includes(row.series))
-                                  ? row.series
-                                  : (validSeriesList[0] || '');
-
-                                return (
-                                  <select
-                                    value={currentSeries}
-                                    onChange={(e) => handleCellChange(index, 'series', e.target.value)}
-                                    style={{ ...styles.selectSys, color: '#f59e0b', border: '1px solid #f59e0b', fontSize: '14px', maxWidth: '140px' }}
-                                  >
-                                    {!currentSeries && <option value="">--請選擇系列--</option>}
-                                    {cascadeList.map((sItem, sIdx) => (
-                                      <option key={sIdx} value={sItem.series}>{sItem.series}</option>
-                                    ))}
-                                  </select>
-                                );
-                              })()}
-                            </td>
-
-                            {(() => {
-                              const cascadeList = DYNAMIC_EQUIPMENT_CASCADE[row.system_type || 'VRV'] || [];
-                              const seriesObj = cascadeList.find(s => s.series === row.series);
-                              const validTypes = seriesObj?.types || ["壁掛式", "吊隱式", "嵌入式", "天吊式"];
-                              const isTypeLocked = validTypes.length === 1;
-                              return (
-                                <td style={styles.td}>
-                                  <select
-                                    value={row.unit_type || validTypes[0]}
-                                    disabled={isTypeLocked}
-                                    onChange={(e) => handleCellChange(index, 'unit_type', e.target.value)}
-                                    style={{
-                                      ...styles.selectSys,
-                                      color: isTypeLocked ? '#94a3b8' : '#34d399',
-                                      border: isTypeLocked ? '1px solid #475569' : '1px solid #34d399',
-                                      backgroundColor: isTypeLocked ? '#1e293b' : '#0f172a',
-                                      cursor: isTypeLocked ? 'not-allowed' : 'pointer',
-                                      fontSize: '14px'
-                                    }}
-                                  >
-                                    {validTypes.map((t, idx) => (
-                                      <option key={idx} value={t}>{t}</option>
-                                    ))}
-                                  </select>
-                                </td>
-                              );
-                            })()}
-                          </>
-                        )}
-
-                        {currentStep >= 3 && (
-                          <>
-                            <td style={styles.td}>
-                              {(() => {
-                                const candidates = getDynamicModelCandidates(
-                                  (row.total_cooling_demand || 0) / 860.0,
-                                  row.system_type || 'VRV',
-                                  row.series,
-                                  row.unit_type,
-                                  row.best_match_model
-                                );
-                                const currentVal = (row.best_match_model && candidates.includes(row.best_match_model))
-                                  ? row.best_match_model
-                                  : (candidates[0] || '');
-
-                                return (
-                                  <select
-                                    value={currentVal}
-                                    onChange={(e) => handleCellChange(index, 'best_match_model', e.target.value)}
-                                    style={{ ...styles.selectSys, width: '155px', color: '#34d399', fontWeight: 'bold', fontSize: '14px' }}
-                                  >
-                                    {!currentVal && <option value="">--請選擇型號--</option>}
-                                    {candidates.map((m, mIdx) => (
-                                      <option key={mIdx} value={m}>{m}</option>
-                                    ))}
-                                  </select>
-                                );
-                              })()}
-                            </td>
-
-                            <td style={{ ...styles.td, color: '#38bdf8', fontWeight: 'bold', fontSize: '14px' }}>
-                              {(row.cap_kw || row.best_match_model) ? `${parseFloat(row.cap_kw || lookupModelCapKw(row.best_match_model)).toFixed(1)} kW` : '-'}
-                            </td>
-
-                            <td style={styles.td}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <input
-                                  type="number"
-                                  min="1"
-                                  max="10"
-                                  value={row.unit_count || 1}
-                                  onChange={(e) => handleCellChange(index, 'unit_count', parseInt(e.target.value) || 1)}
-                                  style={styles.inputQty}
-                                />
-                                <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 'bold' }}>台</span>
-                              </div>
-                            </td>
-
-                            <td style={{ ...styles.td, color: '#a855f7', fontWeight: 'bold', fontSize: '14px' }}>
-                              {(row.cap_kw || row.best_match_model) ? `${((parseFloat(row.cap_kw || lookupModelCapKw(row.best_match_model)) || 0) * (row.unit_count || 1)).toFixed(1)} kW` : '-'}
-                            </td>
-                          </>
-                        )}
-
-                        {/* 🎯 室外機延伸: 供應電源、室外機型號、室外機台數、冷房能力與連結率 */}
-                        {(() => {
-                          const hasActiveSys = Boolean(row.system_type || fastSystem);
-                          const hasActiveSeries = Boolean(row.series || fastSeries);
-                          const targetPower = (gCard?.power_supply) || row.power_supply || fastOutdoorPower;
-
-                          if (gCard) {
-                            const gIndices = isFallbackVrv ? defaultVrvIndices : rows.map((r, i) => r.outdoorGroupId === gCard.id ? i : null).filter(i => i !== null);
-                            const isFirstInGroup = (gIndices[0] === index);
-                            const gSpan = gIndices.length;
-
-                            if (!isFirstInGroup) {
-                              return null;
-                            }
-
-                            const gSpaces = gIndices.map(i => rows[i]).filter(Boolean);
-                            const isIndoorSelectionComplete = hasActiveSeries && gSpaces.some(sp => Boolean(sp.best_match_model));
-                            const curOutModel = gCard.outdoor_model;
-                            const outObj = OUTDOOR_UNITS_DB.find(m => m.model === curOutModel);
-                            const effectiveGroupSeries = (gSpaces[0]?.series)
-                              || (outObj && outObj.series)
-                              || gCard.series
-                              || (curOutModel?.startsWith('2MXP') ? 'SUPER MULTI系列' : (curOutModel?.startsWith('2MXM') || curOutModel?.startsWith('3MXM') || curOutModel?.startsWith('4MXM') ? '家用MULTI系列' : (row.series || fastSeries)));
-                            let validCandidateList = getOutdoorModelsForSystem(gCard.system_type, effectiveGroupSeries, fastOutdoorType, targetPower);
-                            if (validCandidateList.length === 0) {
-                              validCandidateList = getOutdoorModelsForSystem(gCard.system_type, '', '', targetPower);
-                            }
-
-                            // 🎯 確保 Multi 候選機型 (如 2MXP85ZVLT, 2MXP50ZVLT 等) 完整呈現於下拉選單
-                            if (outObj && outObj.series) {
-                              const sameSeriesOutdoors = OUTDOOR_UNITS_DB.filter(m => m.system === gCard.system_type && m.series === outObj.series && (!targetPower || m.power_supply === targetPower));
-                              const existingModels = new Set(validCandidateList.map(m => m.model));
-                              sameSeriesOutdoors.forEach(m => {
-                                if (!existingModels.has(m.model)) {
-                                  validCandidateList.push(m);
-                                  existingModels.add(m.model);
-                                }
-                              });
-                            }
-
-                            // 🎯 確保 VRV 候選機型在同型式 (如側吹雙風扇) 下完整呈現在下拉選單中，即使電源不同亦可自由切換 (選定時自動同步室外機電源)
-                            if (gCard.system_type === 'VRV') {
-                              const vrvSameTypeOutdoors = OUTDOOR_UNITS_DB.filter(m => m.system === 'VRV' && (!fastOutdoorType || m.outdoor_type === fastOutdoorType));
-                              const existingModels = new Set(validCandidateList.map(m => m.model));
-                              vrvSameTypeOutdoors.forEach(m => {
-                                if (!existingModels.has(m.model)) {
-                                  validCandidateList.push(m);
-                                  existingModels.add(m.model);
-                                }
-                              });
-                            }
-
-                            if (curOutModel && !validCandidateList.some(m => m.model === curOutModel)) {
-                              const objToAdd = outObj || OUTDOOR_UNITS_DB.find(m => m.model === curOutModel) || { model: curOutModel, cap_kw: gCard.outdoor_cap_kw || 20.0, cap_index: gCard.outdoor_cap_index || 180.0 };
-                              validCandidateList.unshift(objToAdd);
-                            }
-                            validCandidateList.sort((a, b) => (a.cap_kw || 0) - (b.cap_kw || 0));
-                            const isNoModel = (!hasActiveSys || !isIndoorSelectionComplete) ? false : (!gCard.outdoor_model || gCard.outdoor_model === '無此機型' || validCandidateList.length === 0);
-                            const isPowerValid = isNoModel ? true : isValidOutdoorPower(gCard.outdoor_model, targetPower);
-                            
-                            // 🎯 1. 分子：同系統所有室內機能力指數加總 (能力指數 x 台數) 與總冷房能力 kW 需求
-                            const sumIndoorIndex = gSpaces.reduce((acc, sp) => {
-                              const singleIdx = lookupIndoorCapIndex(sp.best_match_model);
-                              const qty = sp.unit_count || 1;
-                              return acc + (singleIdx * qty);
-                            }, 0);
-
-                            const sumIndoorKw = gSpaces.reduce((acc, sp) => {
-                              const cap = parseFloat(sp.cap_kw || lookupModelCapKw(sp.best_match_model)) || 0;
-                              const qty = sp.unit_count || 1;
-                              return acc + (cap * qty);
-                            }, 0);
-
-                            // 🎯 2. 分母與能力：動態參照選定室外機型號之冷房能力 (kW) 與室外機能力指數
-                            const matchedOutdoorObj = OUTDOOR_UNITS_DB.find(m => m.model === gCard.outdoor_model);
-                            const outdoorCapKw = (!isNoModel && isPowerValid && matchedOutdoorObj) 
-                              ? matchedOutdoorObj.cap_kw 
-                              : (gCard.outdoor_cap_kw || (matchedOutdoorObj ? matchedOutdoorObj.cap_kw : 0));
-                            const outdoorCapIndex = (!isNoModel && isPowerValid && matchedOutdoorObj) 
-                              ? (matchedOutdoorObj.cap_index || (matchedOutdoorObj.cap_kw * 10.0) || 200.0) 
-                              : (gCard.outdoor_cap_index || (outdoorCapKw * 10.0) || 200.0);
-
-                            // 🎯 3. 超過能力上限檢查與連機台數下限/上限驗證
-                            const maxConnectableKw = getMaxConnectableCapKw(gCard.outdoor_model, outdoorCapKw);
-                            const isExceedCapacity = (!isNoModel && isPowerValid && outdoorCapKw > 0) ? (sumIndoorKw > maxConnectableKw) : false;
-
-                            const getModelMinUnits = (mName) => {
-                              if (!mName) return 1;
-                              if (mName && (mName.startsWith('2MXM') || mName.startsWith('2MXP') || mName.startsWith('3MXM') || mName.startsWith('4MXM'))) {
-                                return 2;
-                              }
-                              return 1;
-                            };
-                            const getModelMaxUnits = (mName) => {
-                              if (!mName) return 99;
-                              if (mName.startsWith('2MXM') || mName.startsWith('2MXP')) return 2;
-                              if (mName.startsWith('3MXM')) return 3;
-                              if (mName.startsWith('4MXM')) return 4;
-                              return 99;
-                            };
-                            const minAllowedUnits = getModelMinUnits(gCard.outdoor_model);
-                            const maxAllowedUnits = getModelMaxUnits(gCard.outdoor_model);
-                            const isMinUnitsViolated = (!isNoModel && gSpan < minAllowedUnits);
-                            const isMaxUnitsExceeded = (!isNoModel && gSpan > maxAllowedUnits);
-
-                            const isModelDisallowed = !isOutdoorModelCompatibleWithIndoors(gCard?.outdoor_model, gSpaces);
-                            const isSelectionError = (!hasActiveSys || !isIndoorSelectionComplete) ? false : (isNoModel || !isPowerValid || isMinUnitsViolated || isMaxUnitsExceeded || isModelDisallowed || isExceedCapacity);
-
-                            // 🎯 3. 連結率 (%) 樣式與警示規範：
-                            const rawRatio = (!isNoModel && isPowerValid && outdoorCapIndex > 0) ? (sumIndoorIndex / outdoorCapIndex) * 100.0 : 0;
-                            const connRatio = Math.round(rawRatio);
-                            const isWarn = connRatio < 100 || connRatio > 120;
-                            const ratioColor = connRatio < 100 ? '#ef4444' : (connRatio > 120 ? '#f97316' : (connRatio <= 110 ? '#34d399' : '#f59e0b'));
-
-                            // 🎯 在還沒進入第四步室外機選用之前 (currentStep < 4)，室外機欄位皆先隱藏
-                            if (currentStep < 4) {
-                              return null;
-                            }
-
-                            return (
-                              <>
-                                <td
-                                   rowSpan={gSpan}
-                                   style={{
-                                     ...styles.td,
-                                     verticalAlign: 'middle',
-                                     textAlign: 'center',
-                                     backgroundColor: isSelectionError ? '#450a0a' : gCard.color.bg,
-                                     borderLeft: `4px solid ${gCard.color.border}`,
-                                     minWidth: '160px'
-                                   }}
-                                 >
-                                   <select
-                                     value={isNoModel ? '無此機型' : (!isPowerValid ? '' : ((isMinUnitsViolated || isMaxUnitsExceeded) ? '選型錯誤' : gCard.outdoor_model))}
-                                     onChange={(e) => handleOutdoorModelChange(gCard.id, e.target.value)}
-                                     style={{
-                                       backgroundColor: isSelectionError ? '#450a0a' : '#0f172a',
-                                       color: isSelectionError ? '#ef4444' : '#38bdf8',
-                                       border: isSelectionError ? '2px solid #ef4444' : '1px solid #38bdf8',
-                                       padding: '5px 10px',
-                                       borderRadius: '4px',
-                                       fontSize: '15px',
-                                       fontWeight: 'bold',
-                                       cursor: 'pointer'
-                                     }}
-                                     title={isNoModel ? "無此規格可支援之室外機型號" : (!isPowerValid ? `⚠️ 電源不符！室外機 [${gCard.outdoor_model}] 不支援 [${targetPower}] 電源` : (isMinUnitsViolated ? `⚠️ 選型錯誤：Multi 多聯室外機 [${gCard.outdoor_model}] 最少需連接 2 台室內機！` : (isMaxUnitsExceeded ? `⚠️ 選型錯誤：室外機型號 [${gCard.outdoor_model}] 最多僅支援連接 ${maxAllowedUnits} 台室內機！` : "")))}
-                                   >
-                                     {isNoModel && <option value="無此機型">無此機型</option>}
-                                     {!isNoModel && !isPowerValid && <option value="">⚠️ 電源不符</option>}
-                                     {!isNoModel && (isMinUnitsViolated || isMaxUnitsExceeded) && <option value="選型錯誤">⚠️ 選型錯誤 ({gCard.outdoor_model})</option>}
-                                     {validCandidateList.map((m, mIdx) => (
-                                       <option key={mIdx} value={m.model}>{m.model}</option>
-                                     ))}
-                                   </select>
-
-                                    {isSelectionError && (
-                                      <div
-                                        style={{
-                                          color: '#ef4444',
-                                          fontSize: '12.5px',
-                                          fontWeight: 'bold',
-                                          marginTop: '6px',
-                                          lineHeight: '1.3',
-                                          backgroundColor: 'rgba(239, 68, 68, 0.18)',
-                                          padding: '4px 6px',
-                                          borderRadius: '4px',
-                                          border: '1px solid #ef4444'
-                                        }}
-                                        title={isNoModel ? "無此機型" : (!isPowerValid ? "電源不符" : (isMinUnitsViolated ? `少於 ${minAllowedUnits} 台連線下限` : (isMaxUnitsExceeded ? `超過 ${maxAllowedUnits} 台連線上限` : (isModelDisallowed ? "包含大級數機型" : (isExceedCapacity ? "超過室外機連接能力上限" : "型號錯誤")))))}
-                                      >
-                                        ⚠️ 型號錯誤
-                                      </div>
-                                    )}
-                                 </td>
-
-                                  {hasMultipleOutdoorPowers && (
-                                    <td
-                                      rowSpan={gSpan}
-                                      style={{
-                                        ...styles.td,
-                                        verticalAlign: 'middle',
-                                        textAlign: 'center',
-                                        backgroundColor: gCard.color.bg
-                                      }}
-                                    >
-                                      <select
-                                        value={targetPower || '1φ, 220V, 60Hz'}
-                                        onChange={(e) => handleGroupPowerChange(gCard.id, e.target.value)}
-                                        style={{
-                                          backgroundColor: '#0f172a',
-                                          color: '#eab308',
-                                          border: '1px solid #eab308',
-                                          padding: '5px 8px',
-                                          borderRadius: '4px',
-                                          fontSize: '13px',
-                                          fontWeight: 'bold',
-                                          cursor: 'pointer'
-                                        }}
-                                        title="直接手動修改此組室外機電源規格"
-                                      >
-                                        <option value="1φ, 220V, 60Hz">1φ, 220V, 60Hz</option>
-                                        <option value="3φ, 3P, 220V, 60Hz">3φ, 3P, 220V, 60Hz</option>
-                                        <option value="3φ, 4P, 380V, 60Hz">3φ, 4P, 380V, 60Hz</option>
-                                      </select>
-                                    </td>
-                                  )}
-
-                                 <td
-                                   rowSpan={gSpan}
-                                   style={{
-                                     ...styles.td,
-                                     verticalAlign: 'middle',
-                                     textAlign: 'center',
-                                     color: '#34d399',
-                                     fontWeight: 'bold',
-                                     fontSize: '15px',
-                                     backgroundColor: gCard.color.bg
-                                   }}
-                                 >
-                                   {gCard.outdoor_count || 1} 台
-                                 </td>
-
-                                 <td
-                                   rowSpan={gSpan}
-                                   style={{
-                                     ...styles.td,
-                                     verticalAlign: 'middle',
-                                     textAlign: 'center',
-                                     color: isPowerValid ? '#a855f7' : '#64748b',
-                                     fontWeight: 'bold',
-                                     fontSize: '15px',
-                                     backgroundColor: gCard.color.bg
-                                   }}
-                                 >
-                                   {!isNoModel && isPowerValid && outdoorCapKw ? `${parseFloat(outdoorCapKw).toFixed(1)} kW` : '-'}
-                                   {isExceedCapacity && (
-                                     <div
-                                       style={{ color: '#ef4444', fontSize: '12px', fontWeight: 'bold', marginTop: '4px', lineHeight: '1.2' }}
-                                       title="室內機總冷房能力合計已超過室外機官方最大允許連接能力"
-                                     >
-                                       ⚠️ 超過外機連接能力上限
-                                     </div>
-                                   )}
-                                 </td>
-
-                                {isVRV && (
-                                  <td
-                                    rowSpan={gSpan}
-                                    style={{
-                                      ...styles.td,
-                                      verticalAlign: 'middle',
-                                      textAlign: 'center',
-                                      color: isNoModel ? '#64748b' : (isPowerValid ? ratioColor : '#ef4444'),
-                                      fontWeight: 'bold',
-                                      fontSize: '15px',
-                                      backgroundColor: gCard.color.bg,
-                                      minWidth: '105px'
-                                    }}
-                                    title={isNoModel ? "無此機型" : (!isPowerValid ? `⚠️ 警示：電源不符` : `連結率 = (室內能力指數總和 ${sumIndoorIndex} / 室外能力指數 ${outdoorCapIndex}) * 100% = ${rawRatio.toFixed(1)}%`)}
-                                  >
-                                    {isNoModel ? '-' : (isPowerValid ? (isWarn ? `⚠️ ${connRatio}%` : `${connRatio}%`) : '❌ 電源不符')}
-                                  </td>
-                                )}
-                              </>
-                            );
-                          }
-
-                          const singleUnitCount = row.unit_count || 1;
-                          const singleCapKw = parseFloat(row.cap_kw || lookupModelCapKw(row.best_match_model)) || 0;
-                          const isSASystem = (row.system_type || fastSystem) === 'SA';
-                          
-                          // 🎯 SA 商用電源鎖定判斷：只有 140 級才可選 3 種電源；71/100/125 鎖定 1φ, 220V, 60Hz 灰底
-                          const isSA140 = isSASystem && (
-                            (row.best_match_model && row.best_match_model.includes('140')) ||
-                            (row.outdoor_model && (row.outdoor_model.includes('140') || row.outdoor_model.startsWith('RZF140') || row.outdoor_model.startsWith('RZAC140')))
-                          );
-                          const isSAPowerLocked = isSASystem && !isSA140;
-                          const effectiveRowPower = isSAPowerLocked ? '1φ, 220V, 60Hz' : (row.power_supply || (isSASystem ? '1φ, 220V, 60Hz' : targetPower));
-                          const effectiveOutdoorType = row.outdoor_type || (isSASystem ? '側吹單風扇' : (row.system_type === 'VRV' ? fastOutdoorType : '側吹單風扇'));
-
-                          const isSAPendingSpecs = isSASystem && (!(row.best_match_model || row.unit_type) || !hasActiveSeries);
-
-                          const autoOutdoor = (hasActiveSys && hasActiveSeries && row.best_match_model)
-                            ? autoMatchOutdoorModelForRow(row.system_type || fastSystem, row.series || fastSeries, singleCapKw, effectiveOutdoorType, effectiveRowPower, 1, row.best_match_model)
-                            : '';
-                          const isIndoorSelectionComplete = hasActiveSeries && Boolean(row.best_match_model);
-                          
-                          // 🎯 檢測 RA 1對1 是否存在型號不符 (例如 FTHF 室內機卻殘留 RXM 室外機)
-                          const isRAMismatched = ((row.system_type || fastSystem) === 'RA') && row.outdoor_model && row.best_match_model && (
-                            (row.best_match_model.startsWith('FTHF') && !row.outdoor_model.startsWith('RHF')) ||
-                            (row.best_match_model.startsWith('FTXM') && !row.outdoor_model.startsWith('RXM')) ||
-                            (row.best_match_model.startsWith('FTXV') && !row.outdoor_model.startsWith('RXV') && !row.outdoor_model.startsWith('RXM')) ||
-                            (row.best_match_model.startsWith('FDXV') && !row.outdoor_model.startsWith('RXV'))
-                          );
-                          const selectedModelStr = (!hasActiveSys || !isIndoorSelectionComplete)
-                            ? ''
-                            : ((isRAMismatched || !row.outdoor_model) ? autoOutdoor : row.outdoor_model);
-                          
-                          // 候選室外機列表：
-                          let validCandidateList = [];
-                          if (isSASystem) {
-                            const saMatches = SA_MATCHED_PAIRS.filter(p => p.indoor.model === row.best_match_model || p.series === row.series);
-                            if (saMatches.length > 0) {
-                              validCandidateList = saMatches.map(p => ({ model: p.outdoor.model, cap_kw: p.outdoor.cap_kw, power_supply: p.outdoor.power_supply }));
-                            } else {
-                              validCandidateList = OUTDOOR_UNITS_DB.filter(m => m.system === 'SA');
-                            }
-                          } else if ((row.system_type || fastSystem) === 'RA') {
-                            validCandidateList = getOutdoorModelsForSystem('RA', row.series || fastSeries, effectiveOutdoorType, effectiveRowPower, row.best_match_model);
-                          } else {
-                            validCandidateList = getOutdoorModelsForSystem(row.system_type || fastSystem, row.series || fastSeries, effectiveOutdoorType, effectiveRowPower);
-                          }
-
-                          // 確保當前精確配對型號一定存在於選單候選中
-                          if (selectedModelStr && !validCandidateList.some(m => m.model === selectedModelStr)) {
-                            const obj = OUTDOOR_UNITS_DB.find(m => m.model === selectedModelStr);
-                            if (obj) {
-                              validCandidateList = [obj, ...validCandidateList];
-                            }
-                          }
-
-                          const isNoModel = (!hasActiveSys || !isIndoorSelectionComplete) ? false : (!selectedModelStr || selectedModelStr === '無此機型' || validCandidateList.length === 0);
-                          const isPowerValid = (!hasActiveSys || isSAPendingSpecs) ? true : (isNoModel ? true : isValidOutdoorPower(selectedModelStr, effectiveRowPower));
-                          const matchedOutdoorObj = OUTDOOR_UNITS_DB.find(m => m.model === selectedModelStr);
-                          const saPair = isSASystem ? (getSaPairByOutdoorModel(selectedModelStr) || getSaPairByIndoorModel(row.best_match_model)) : null;
-                          const outdoorCapKw = (!isNoModel && isPowerValid) ? (matchedOutdoorObj ? matchedOutdoorObj.cap_kw : (saPair?.outdoor?.cap_kw || 0)) : 0;
-                          const outdoorCapIndex = (!isNoModel && isPowerValid) ? (matchedOutdoorObj?.cap_index || (saPair?.outdoor?.cap_kw ? saPair.outdoor.cap_kw * 10 : 223.0)) : 0;
-
-                          const getModelMinUnitsSingle = (mName) => {
-                            if (!mName) return 1;
-                            if (mName && (mName.startsWith('2MXM') || mName.startsWith('2MXP') || mName.startsWith('3MXM') || mName.startsWith('4MXM'))) {
-                              return 2;
-                            }
-                            return 1;
-                          };
-                          const singleIndoorKw = singleCapKw * singleUnitCount;
-                          const totalOutdoorKw = outdoorCapKw * singleUnitCount;
-                          const indoorDemandKw = row.cooling_load_kw || ((row.total_cooling_demand || (row.area_ping * (row.calc_basis || 500))) / 860.0) || 0;
-                          const isExceed15Percent = (!hasActiveSys || isNoModel || !isPowerValid || totalOutdoorKw === 0 || isSAPendingSpecs)
-                            ? false
-                            : (indoorDemandKw > totalOutdoorKw * 1.15);
-                          const isBelow15Percent = (!hasActiveSys || isNoModel || !isPowerValid || totalOutdoorKw === 0 || isSAPendingSpecs)
-                            ? false
-                            : (indoorDemandKw < totalOutdoorKw * 0.85);
-                          const isSingleMinViolated = (!hasActiveSys || isSAPendingSpecs) ? false : (!isNoModel && singleUnitCount < getModelMinUnitsSingle(selectedModelStr));
-                          const isSingleSelectionError = (!hasActiveSys || !isIndoorSelectionComplete || isSAPendingSpecs) ? false : (isNoModel || !isPowerValid || isSingleMinViolated);
-
-                          const singleIndoorIdx = lookupIndoorCapIndex(row.best_match_model);
-                          const totalIndoorIdx = singleIndoorIdx * singleUnitCount;
-                          const rawRatio = (!isNoModel && isPowerValid && outdoorCapIndex > 0) ? (totalIndoorIdx / outdoorCapIndex) * 100.0 : 0;
-                          const connRatio = Math.round(rawRatio);
-                          const isWarn = connRatio < 100 || connRatio > 120;
-                          const ratioColor = connRatio < 100 ? '#ef4444' : (connRatio > 120 ? '#f97316' : (connRatio <= 110 ? '#34d399' : '#f59e0b'));
-
-                          // 🎯 在還沒進入第四步室外機選用之前 (currentStep < 4)，室外機欄位皆先隱藏
-                          if (currentStep < 4) {
-                            return null;
-                          }
-
-                          return (
-                            <>
-                              <td style={{ ...styles.td, backgroundColor: isSingleSelectionError ? '#450a0a' : undefined }}>
-                                <select
-                                  value={!hasActiveSys ? '' : (isNoModel ? '無此機型' : (!isPowerValid ? '' : (isSingleMinViolated ? '選型錯誤' : selectedModelStr)))}
-                                  onChange={(e) => handleCellChange(index, 'outdoor_model', e.target.value)}
-                                  style={{
-                                    backgroundColor: isSingleSelectionError ? '#450a0a' : '#0f172a',
-                                    color: isSingleSelectionError ? '#ef4444' : '#38bdf8',
-                                    border: isSingleSelectionError ? '2px solid #ef4444' : '1px solid #334155',
-                                    padding: '5px 10px',
-                                    borderRadius: '4px',
-                                    fontSize: '15px',
-                                    fontWeight: 'bold',
-                                    cursor: 'pointer'
-                                  }}
-                                  title={!isPowerValid ? `⚠️ 電源不符！室外機 [${selectedModelStr}] 不支援 [${targetPower}] 電源` : (isSingleMinViolated ? `⚠️ 選型錯誤：Multi 多聯室外機 [${selectedModelStr}] 最少必須連接 2 台室內機！單台室內機不可選用 Multi 室外機。` : "")}
-                                >
-                                  <option value="">--請選擇型號--</option>
-                                  {!isPowerValid && <option value="">⚠️ 電源不符</option>}
-                                  {isSingleMinViolated && <option value="選型錯誤">⚠️ 選型錯誤 ({selectedModelStr})</option>}
-                                  {validCandidateList.map((m, mIdx) => (
-                                    <option key={mIdx} value={m.model}>{m.model}</option>
-                                  ))}
-                                </select>
-
-                                 {isSingleSelectionError && (
-                                   <div
-                                     style={{
-                                       color: '#ef4444',
-                                       fontSize: '12.5px',
-                                       fontWeight: 'bold',
-                                       marginTop: '6px',
-                                       lineHeight: '1.3',
-                                       backgroundColor: 'rgba(239, 68, 68, 0.18)',
-                                       padding: '4px 6px',
-                                       borderRadius: '4px',
-                                       border: '1px solid #ef4444'
-                                     }}
-                                     title={isNoModel ? "無此機型" : (!isPowerValid ? "電源不符" : (isSingleMinViolated ? "少於 2 台連線下限" : (isExceed15Percent ? "超過外機能力 15%" : (isBelow15Percent ? "低於外機能力 15%" : "型號錯誤"))))}
-                                   >
-                                     ⚠️ 型號錯誤
-                                   </div>
-                                 )}
-                              </td>
-
-                                {hasMultipleOutdoorPowers && (
-                                  <td style={{ ...styles.td, textAlign: 'center', backgroundColor: isSingleSelectionError ? '#450a0a' : undefined }}>
-                                    <select
-                                      value={effectiveRowPower || '1φ, 220V, 60Hz'}
-                                      onChange={(e) => handleCellChange(index, 'power_supply', e.target.value)}
-                                      disabled={isSAPowerLocked}
-                                      style={{
-                                        backgroundColor: isSAPowerLocked ? '#334155' : '#0f172a',
-                                        color: isSAPowerLocked ? '#94a3b8' : '#eab308',
-                                        border: isSAPowerLocked ? '1px solid #475569' : '1px solid #eab308',
-                                        padding: '5px 8px',
-                                        borderRadius: '4px',
-                                        fontSize: '13px',
-                                        fontWeight: 'bold',
-                                        cursor: isSAPowerLocked ? 'not-allowed' : 'pointer'
-                                      }}
-                                      title={isSAPowerLocked ? "SA 商用機型固定為 1φ, 220V, 60Hz" : "直接手動修改此機室外機電源規格"}
-                                    >
-                                      <option value="1φ, 220V, 60Hz">1φ, 220V, 60Hz</option>
-                                      <option value="3φ, 3P, 220V, 60Hz">3φ, 3P, 220V, 60Hz</option>
-                                      <option value="3φ, 4P, 380V, 60Hz">3φ, 4P, 380V, 60Hz</option>
-                                    </select>
-                                  </td>
-                                )}
-
-                              <td style={{ ...styles.td, textAlign: 'center', color: '#34d399', fontWeight: 'bold', fontSize: '15px', backgroundColor: isSingleSelectionError ? '#450a0a' : undefined }}>
-                                {hasActiveSys && selectedModelStr ? `${singleUnitCount} 台` : '-'}
-                              </td>
-
-                              <td style={{ ...styles.td, textAlign: 'center', color: isSingleSelectionError ? '#ef4444' : (isPowerValid ? '#a855f7' : '#64748b'), fontWeight: 'bold', fontSize: '15px', backgroundColor: isSingleSelectionError ? '#450a0a' : undefined }}>
-                                {isPowerValid && outdoorCapKw ? `${(parseFloat(outdoorCapKw) * singleUnitCount).toFixed(1)} kW` : '-'}
-                                 {isExceed15Percent && (
-                                   <div
-                                     style={{
-                                       color: '#ef4444',
-                                       fontSize: '12px',
-                                       fontWeight: 'bold',
-                                       marginTop: '4px',
-                                       lineHeight: '1.2',
-                                       backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                                       padding: '2px 4px',
-                                       borderRadius: '3px',
-                                       border: '1px solid rgba(239, 68, 68, 0.4)'
-                                     }}
-                                     title="室內冷房總需求大於室外機能力 15% (建議放大外機容量)"
-                                   >
-                                     ⚠️ 超過外機能力15%
-                                   </div>
-                                 )}
-                                 {isBelow15Percent && (
-                                   <div
-                                     style={{
-                                       color: '#f59e0b',
-                                       fontSize: '12px',
-                                       fontWeight: 'bold',
-                                       marginTop: '4px',
-                                       lineHeight: '1.2',
-                                       backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                                       padding: '2px 4px',
-                                       borderRadius: '3px',
-                                       border: '1px solid rgba(245, 158, 11, 0.4)'
-                                     }}
-                                     title="室內冷房總需求低於室外機能力 15% (外機容量較寬裕)"
-                                   >
-                                     ⚠️ 低於外機能力15%
-                                   </div>
-                                 )}
-                              </td>
-                            </>
-                          );
-                        })()}
-                      </tr>
-                    );
-                  });
-                })()
-              )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* 📱 手機專屬空間卡片列表 (Card View - 徹底解決橫向寬表格左右拖曳過長之痛點) */}
-          <div className="mobile-room-cards-container">
-            {rows.length === 0 ? (
-              <div style={{
-                backgroundColor: '#0f172a',
-                border: '1px dashed #334155',
-                borderRadius: '12px',
-                padding: '24px 16px',
-                textAlign: 'center',
-                color: '#94a3b8'
-              }}>
-                <div style={{ fontSize: '32px', marginBottom: '8px' }}>📋</div>
-                <div style={{ fontWeight: 'bold', fontSize: '15px', color: '#f8fafc', marginBottom: '4px' }}>尚無空間資料</div>
-                <div style={{ fontSize: '12px' }}>請在上方匯入圖面並點選「🚀 執行圖面自動解析」或自行劃定空間</div>
-              </div>
-            ) : (
-              rows.map((row, idx) => {
-                const isSelected = row.selected;
-                const kwVal = row.cap_kw || lookupModelCapKw(row.best_match_model) || 0;
-                const gCard = outdoorGroups.find(g => g.id === row.outdoorGroupId);
-
-                return (
-                  <div
-                    key={idx}
-                    className="mobile-room-card"
-                    style={{
-                      backgroundColor: '#0f172a',
-                      border: isSelected ? '1.5px solid #38bdf8' : '1px solid #1e293b',
-                      borderLeft: gCard?.color?.border ? `5px solid ${gCard.color.border}` : (isSelected ? '5px solid #38bdf8' : '5px solid #334155'),
-                      borderRadius: '12px',
-                      padding: '12px 14px',
-                      boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px'
-                    }}
-                  >
-                    {/* 卡片標題：選取框 + 房間名稱 + 坪數 + 拆分/合併按鈕 */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={(e) => handleCellChange(idx, 'selected', e.target.checked)}
-                          style={{ width: '18px', height: '18px', accentColor: '#0284c7', cursor: 'pointer' }}
-                        />
-                        <span style={{ fontSize: '16px', fontWeight: 'bold', color: row.splitGroupId ? '#38bdf8' : '#ffffff' }}>
-                          {row.space_name || `空間 ${idx + 1}`}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {(() => {
-                          if (row.splitGroupId) {
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => handleMergeSplitSpaces(row.splitGroupId)}
-                                style={{
-                                  backgroundColor: '#065f46',
-                                  color: '#a7f3d0',
-                                  border: '1px solid #10b981',
-                                  padding: '2px 6px',
-                                  borderRadius: '4px',
-                                  fontSize: '11px',
-                                  cursor: 'pointer',
-                                  fontWeight: 'bold'
-                                }}
-                              >
-                                🔗 合併
-                              </button>
-                            );
-                          }
-                          if ((row.area_m2 >= 30) || (row.space_name && (row.space_name.includes('客餐廳') || row.space_name.includes('開放')))) {
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => handleSplitSpace(idx)}
-                                style={{
-                                  backgroundColor: '#b45309',
-                                  color: '#fef3c7',
-                                  border: '1px solid #f59e0b',
-                                  padding: '2px 6px',
-                                  borderRadius: '4px',
-                                  fontSize: '11px',
-                                  cursor: 'pointer',
-                                  fontWeight: 'bold'
-                                }}
-                              >
-                                ✂️ 拆分2台
-                              </button>
-                            );
-                          }
-                          return null;
-                        })()}
-                        <span style={{
-                          backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                          color: '#38bdf8',
-                          padding: '2px 8px',
-                          borderRadius: '6px',
-                          fontSize: '12.5px',
-                          fontWeight: 'bold',
-                          border: '1px solid rgba(56, 189, 248, 0.3)'
-                        }}>
-                          {row.area_ping} 坪
-                        </span>
-                        <span style={{ color: '#64748b', fontSize: '11px' }}>
-                          ({row.area_m2} ㎡)
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* 拆分空間專屬：雙機合計能力檢核 Badge */}
-                    {row.splitGroupId && (() => {
-                      const check = getSplitGroupCapCheck(row.splitGroupId);
-                      if (!check) return null;
-                      return (
-                        <div style={{
-                          backgroundColor: check.isSatisfied ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.2)',
-                          color: check.isSatisfied ? '#34d399' : '#f87171',
-                          border: `1px solid ${check.isSatisfied ? '#10b981' : '#ef4444'}`,
-                          borderRadius: '6px',
-                          padding: '4px 8px',
-                          fontSize: '11.5px',
-                          fontWeight: 'bold',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between'
-                        }}>
-                          <span>{check.isSatisfied ? '✅ 雙機能力合計符合標準' : '⚠️ 雙機能力合計不足'}</span>
-                          <span>{check.totalCap} kW ≥ 總負荷 {check.parentDemandKw} kW</span>
-                        </div>
-                      );
-                    })()}
-
-                    {/* 核心冷房與機型推薦摘要 */}
-                    <div style={{
-                      backgroundColor: '#1e293b',
-                      borderRadius: '8px',
-                      padding: '8px 10px',
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
-                      gap: '6px',
-                      fontSize: '12.5px'
-                    }}>
-                      <div>
-                        <div style={{ color: '#94a3b8', fontSize: '11px' }}>
-                          {row.splitGroupId ? '平均負荷基準 / 需求' : '冷房總需求'}
-                        </div>
-                        <div style={{ color: '#f59e0b', fontWeight: 'bold' }}>
-                          {row.total_cooling_demand || Math.round((row.area_ping || 0) * (row.calc_basis || 500))} kcal/h
-                          {row.splitGroupId && (
-                            <span style={{ fontSize: '10.5px', color: '#38bdf8', marginLeft: '4px' }}>
-                              ({row.calc_basis} kcal/坪)
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ color: '#94a3b8', fontSize: '11px' }}>推薦室內機 ({row.system_type || fastSystem})</div>
-                        <div style={{ color: '#34d399', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {row.best_match_model || '待配機'} × {row.unit_count || 1}台
-                        </div>
-                      </div>
-                      <div style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px dashed #334155', paddingTop: '4px', marginTop: '2px' }}>
-                        <span style={{ color: '#94a3b8', fontSize: '11.5px' }}>
-                          型式：<strong style={{ color: '#e2e8f0' }}>{row.unit_type || fastUnitType || '吊隱式'}</strong>
-                        </span>
-                        <span style={{ color: '#94a3b8', fontSize: '11.5px' }}>
-                          配對：<strong style={{ color: '#a855f7' }}>{row.outdoor_model ? row.outdoor_model : (gCard ? gCard.name : '系統自動匹配')}</strong>
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* 卡片底欄：快速微調坪數 + 編輯抽屜按鈕 */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '2px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const newPing = Math.max(0.5, parseFloat(((row.area_ping || 1) - 0.5).toFixed(2)));
-                            handleCellChange(idx, 'area_ping', newPing);
-                            handleCellChange(idx, 'area_m2', parseFloat((newPing / 0.3025).toFixed(2)));
-                          }}
-                          style={{
-                            backgroundColor: '#334155',
-                            color: '#e2e8f0',
-                            border: '1px solid #475569',
-                            borderRadius: '4px',
-                            padding: '4px 8px',
-                            fontSize: '11.5px',
-                            fontWeight: 'bold',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          -0.5坪
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const newPing = parseFloat(((row.area_ping || 1) + 0.5).toFixed(2));
-                            handleCellChange(idx, 'area_ping', newPing);
-                            handleCellChange(idx, 'area_m2', parseFloat((newPing / 0.3025).toFixed(2)));
-                          }}
-                          style={{
-                            backgroundColor: '#334155',
-                            color: '#e2e8f0',
-                            border: '1px solid #475569',
-                            borderRadius: '4px',
-                            padding: '4px 8px',
-                            fontSize: '11.5px',
-                            fontWeight: 'bold',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          +0.5坪
-                        </button>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setMobileDrawerRowIndex(idx)}
-                        style={{
-                          backgroundColor: '#0284c7',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '6px',
-                          padding: '6px 14px',
-                          fontSize: '12.5px',
-                          fontWeight: 'bold',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          boxShadow: '0 2px 6px rgba(2, 132, 199, 0.4)'
-                        }}
-                      >
-                        ⚙️ 詳細選機
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* 📱 手機端底部抽屜 (Bottom Sheet) 編輯空間詳情 */}
-          {mobileDrawerRowIndex !== null && rows[mobileDrawerRowIndex] && (() => {
-            const activeRow = rows[mobileDrawerRowIndex];
-            const activeIdx = mobileDrawerRowIndex;
-            const sysCascade = (DYNAMIC_EQUIPMENT_CASCADE && DYNAMIC_EQUIPMENT_CASCADE[activeRow.system_type || fastSystem]) || [];
-            const curSeries = activeRow.series || fastSeries;
-            const serObj = sysCascade.find(s => s.series === curSeries);
-            const validTypes = serObj?.types || ['壁掛式', '吊隱式'];
-
-            return (
-              <div
-                className="mobile-bottom-sheet-backdrop"
-                onClick={() => setMobileDrawerRowIndex(null)}
-              >
-                <div
-                  className="mobile-bottom-sheet"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {/* 拖曳手柄條 */}
-                  <div style={{ width: '40px', height: '4px', backgroundColor: '#475569', borderRadius: '2px', margin: '0 auto 12px' }} />
-
-                  {/* 標題行 */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '18px', fontWeight: 'bold', color: '#38bdf8' }}>
-                        ⚙️ 編輯空間：{activeRow.space_name}
-                      </span>
-                      <span style={{ fontSize: '12px', color: '#94a3b8' }}>
-                        (第 {activeIdx + 1} / {rows.length} 間)
-                      </span>
-                    </div>
+                {/* 🎯 依使用者需求：冷媒流程圖僅 VRV 系統才需要提供，若選定系統只有 SA 或 RA 時分頁隱藏 */}
+                {currentStep >= 5 && ((rows && rows.length > 0)
+                  ? (rows.some(r => {
+                    const sys = (r.system_type || '').toUpperCase();
+                    if (sys === 'VRV') return true;
+                    if (!sys && (r.best_match_model?.startsWith('FX') || fastSystem === 'VRV')) return true;
+                    return false;
+                  }) || (outdoorGroups && outdoorGroups.some(g => (g.system_type || '').toUpperCase() === 'VRV')))
+                  : (fastSystem === 'VRV')
+                ) && (
                     <button
                       type="button"
-                      onClick={() => setMobileDrawerRowIndex(null)}
+                      onClick={() => setActiveTableTab('piping')}
                       style={{
-                        backgroundColor: '#1e293b',
-                        color: '#94a3b8',
-                        border: 'none',
-                        borderRadius: '50%',
-                        width: '28px',
-                        height: '28px',
-                        fontSize: '15px',
+                        padding: '6px 14px',
+                        borderRadius: '6px',
+                        fontSize: '13px',
+                        fontWeight: 'bold',
                         cursor: 'pointer',
+                        border: activeTableTab === 'piping' ? '1px solid #0284c7' : '1px solid transparent',
+                        backgroundColor: activeTableTab === 'piping' ? '#0284c7' : 'transparent',
+                        color: activeTableTab === 'piping' ? '#ffffff' : '#94a3b8',
+                        transition: 'all 0.15s ease',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center'
+                        gap: '6px'
                       }}
+                    >
+                      <span>📐 製作冷媒流程圖</span>
+                    </button>
+                  )}
+
+                {/* 🎯 依使用者需求：全熱交換器選型平常先隱藏，當使用者選擇需要或手動開啟時才顯示 */}
+                {showHrvTab ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTableTab('hrv')}
+                      style={{
+                        padding: '6px 14px',
+                        borderRadius: '6px',
+                        fontSize: '13px',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        border: activeTableTab === 'hrv' ? '1px solid #0284c7' : '1px solid transparent',
+                        backgroundColor: activeTableTab === 'hrv' ? '#0284c7' : 'transparent',
+                        color: activeTableTab === 'hrv' ? '#ffffff' : '#94a3b8',
+                        transition: 'all 0.15s ease',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <span>🌀 全熱交換器選型</span>
+                    </button>
+                    <button
+                      type="button"
+                      title="隱藏全熱交換器選型"
+                      onClick={() => {
+                        setShowHrvTab(false);
+                        if (activeTableTab === 'hrv') setActiveTableTab('selection');
+                      }}
+                      style={{
+                        padding: '4px 6px',
+                        borderRadius: '4px',
+                        fontSize: '11px',
+                        cursor: 'pointer',
+                        border: 'none',
+                        backgroundColor: 'transparent',
+                        color: '#64748b',
+                        transition: 'color 0.15s ease'
+                      }}
+                      onMouseEnter={e => e.currentTarget.style.color = '#ef4444'}
+                      onMouseLeave={e => e.currentTarget.style.color = '#64748b'}
                     >
                       ✕
                     </button>
                   </div>
+                ) : (
+                  currentStep >= 5 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHrvTab(true);
+                        setActiveTableTab('hrv');
+                        setHrvState(prev => ({
+                          ...prev,
+                          hasCleared: false,
+                          selectedIndices: (prev.selectedIndices && prev.selectedIndices.length > 0) ? prev.selectedIndices : rows.map((_, i) => i)
+                        }));
+                        toast.info("🌀 已開啟全熱交換器選型！", { autoClose: 2000 });
+                      }}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                        border: '1px dashed #334155',
+                        backgroundColor: 'rgba(30, 41, 59, 0.3)',
+                        color: '#64748b',
+                        transition: 'all 0.15s ease',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}
+                      title="若本案有全熱換氣需求，可點此提前開啟"
+                    >
+                      <span>+ 全熱選型 (選配)</span>
+                    </button>
+                  )
+                )}
+              </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    {/* 項目 1：空間名稱與坪數 */}
-                    <div style={{ backgroundColor: '#1e293b', padding: '12px', borderRadius: '10px' }}>
-                      <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '8px' }}>
-                        🏷️ 空間名稱與坪數
+              {/* 🎯 右手邊：空間/負荷/方案即時統計與匯出報價單按鈕 (整合自原底欄) */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', color: '#94a3b8', backgroundColor: '#0f172a', padding: '5px 12px', borderRadius: '6px', border: '1px solid #1e293b' }}>
+                  <span>規劃空間：<strong style={{ color: '#38bdf8' }}>{rows.length}</strong> 間</span>
+                  <span>•</span>
+                  <span>總需求：<strong style={{ color: '#a855f7' }}>{rows.reduce((acc, r) => acc + (parseFloat(r.cap_kw) || 0) * (parseInt(r.unit_count) || 1), 0).toFixed(1)}</strong> kW</span>
+                  {currentStep === 5 && (
+                    <>
+                      <span>•</span>
+                      <span>控制方案：<strong style={{ color: '#f59e0b' }}>
+                        {selectedControlModes.includes('無') && selectedControlModes.length === 1
+                          ? '一般遙控器'
+                          : selectedControlModes.map(m => m === 'APP' ? 'APP' : (m === '集控' ? '集中控制器' : (m === '伶俐' ? '伶俐' : m))).join(' ＋ ')
+                        }
+                      </strong></span>
+                      {(selectedControlModes.includes('集控') || fastControlMode.includes('集控')) && (() => {
+                        const d3 = calculateD3NetStats(rows, selectedControllers);
+                        return (
+                          <>
+                            <span>•</span>
+                            <span>D3-NET：<strong style={{ color: '#38bdf8' }}>{d3.suggestedPorts} Port</strong></span>
+                          </>
+                        );
+                      })()}
+                      {(selectedControlModes.includes('伶俐') || fastControlMode.includes('伶俐')) && (
+                        <>
+                          <span>•</span>
+                          <span>伶俐：<strong style={{ color: '#10b981' }}>{selectedLingli.length} 項</strong></span>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* 🎯 匯出選機與報價表按鈕 */}
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  disabled={exportLoading || rows.length === 0}
+                  style={{
+                    backgroundColor: rows.length === 0 ? '#334155' : '#059669',
+                    color: '#ffffff',
+                    border: 'none',
+                    padding: '6px 16px',
+                    borderRadius: '6px',
+                    fontSize: '12.5px',
+                    fontWeight: 'bold',
+                    cursor: rows.length === 0 ? 'not-allowed' : 'pointer',
+                    boxShadow: rows.length === 0 ? 'none' : '0 2px 10px rgba(5, 150, 105, 0.4)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    transition: 'all 0.2s ease',
+                    whiteSpace: 'nowrap'
+                  }}
+                  title={rows.length === 0 ? "尚無空間可匯出" : "匯出完整選機表與設備報價單試算表"}
+                >
+                  {exportLoading ? (
+                    <span>⏳ 正在產生檔案...</span>
+                  ) : (
+                    <span>📊 匯出完整選機與報價表 (.xlsx)</span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* 🎯 Tab 1: 工程負荷試算與大金配機建議表 */}
+            {activeTableTab === 'selection' && (
+              <>
+                {/* 🎯 全域設備規格與批次套用面板 */}
+                {(
+                  <div style={{
+                    backgroundColor: '#0f172a',
+                    border: '1px solid #1e293b',
+                    borderRadius: '8px',
+                    padding: '8px 12px',
+                    marginBottom: '10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.3)'
+                  }}>
+                    {/* 🎯 步驟二提示 */}
+                    {currentStep === 2 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#38bdf8', fontSize: '13px', fontWeight: 'bold' }}>
+                        <span>🔥 步驟二：冷房負荷估算，可微調各空間之基準、環境偏置與特殊熱源。</span>
                       </div>
-                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '8px' }}>
-                        <input
-                          type="text"
-                          value={activeRow.space_name || ''}
-                          onChange={(e) => handleCellChange(activeIdx, 'space_name', e.target.value)}
-                          placeholder="空間名稱"
-                          style={{
-                            flex: 1,
-                            backgroundColor: '#0f172a',
-                            border: '1.5px solid #38bdf8',
-                            color: '#ffffff',
-                            padding: '8px 12px',
-                            borderRadius: '6px',
-                            fontSize: '14px',
-                            fontWeight: 'bold'
+                    )}
+
+                    {/* 🎯 1. 系統 (RA / SA / VRV) - 僅在第三步室內機選用顯示 */}
+                    {currentStep === 3 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>系統:</span>
+                        <select
+                          value={fastSystem}
+                          onChange={(e) => {
+                            const sysVal = e.target.value;
+                            setFastSystem(sysVal);
+                            const cascadeList = DYNAMIC_EQUIPMENT_CASCADE[sysVal] || [];
+                            const defaultSeries = cascadeList[0]?.series || '';
+                            setFastSeries(defaultSeries);
+
+                            let autoUnitType = '';
+                            if (sysVal === 'RA') {
+                              autoUnitType = '壁掛式';
+                            } else if (sysVal === 'VRV') {
+                              const sObj = cascadeList.find(s => s.series === defaultSeries);
+                              autoUnitType = sObj?.types?.[0] || '壁掛式';
+                            }
+                            setFastUnitType(autoUnitType);
+
+                            const hasSelected = rows.some(r => r.selected);
+                            const syncedRows = rows.map(r => {
+                              if (!hasSelected || r.selected) {
+                                const demandKcal = r.total_cooling_demand || (r.area_ping * (r.calc_basis || 500));
+                                const autoMatch = clientSideSelectEquipment(demandKcal, sysVal, defaultSeries, autoUnitType, r.power_supply || fastOutdoorPower);
+                                const inPrice = lookupIndoorPrice(autoMatch.model);
+                                return {
+                                  ...r,
+                                  system_type: sysVal,
+                                  series: defaultSeries,
+                                  unit_type: autoMatch.unit_type || autoUnitType,
+                                  best_match_model: autoMatch.model,
+                                  unit_count: autoMatch.qty || 1,
+                                  cap_kw: autoMatch.cap,
+                                  indoor_price: inPrice,
+                                  price: inPrice,
+                                  outdoor_model: autoMatch.outdoor_model || ''
+                                };
+                              }
+                              return r;
+                            });
+
+                            const { updatedRows, groups } = autoGroupAllRows(syncedRows, sysVal, defaultSeries, fastOutdoorType, fastOutdoorPower, autoUnitType);
+                            setRows(updatedRows);
+                            setOutdoorGroups(groups);
                           }}
-                        />
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <input
-                            type="number"
-                            step="0.1"
-                            value={activeRow.area_ping || ''}
-                            onChange={(e) => {
-                              const val = parseFloat(e.target.value) || 0;
-                              handleCellChange(activeIdx, 'area_ping', val);
-                              handleCellChange(activeIdx, 'area_m2', parseFloat((val / 0.3025).toFixed(2)));
-                            }}
-                            style={{
-                              width: '75px',
-                              backgroundColor: '#0f172a',
-                              border: '1px solid #475569',
-                              color: '#34d399',
-                              padding: '8px 6px',
-                              borderRadius: '6px',
-                              fontSize: '14px',
-                              fontWeight: 'bold',
-                              textAlign: 'center'
-                            }}
-                          />
-                          <span style={{ fontSize: '13px', color: '#94a3b8' }}>坪</span>
-                        </div>
+                          style={{ backgroundColor: '#1e293b', color: fastSystem ? '#38bdf8' : '#94a3b8', border: '1px solid #334155', padding: '4px 8px', borderRadius: '6px', fontSize: '12.5px', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          <option value=""></option>
+                          <option value="RA">RA (家用)</option>
+                          <option value="SA">SA (商用)</option>
+                          <option value="VRV">VRV</option>
+                        </select>
                       </div>
-                    </div>
+                    )}
 
-                    {/* 項目 2：冷房負荷與熱源偏置 */}
-                    <div style={{ backgroundColor: '#1e293b', padding: '12px', borderRadius: '10px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                        <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1' }}>
-                          🔥 冷房負荷基準 (kcal/h/坪)
-                        </span>
-                        <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#f59e0b' }}>
-                          總計：{activeRow.total_cooling_demand} kcal/h
-                        </span>
+                    {/* 🎯 2. 系列別 - 僅在第三步室內機選用顯示 */}
+                    {currentStep === 3 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>系列別:</span>
+                        <select
+                          value={fastSeries}
+                          onChange={(e) => {
+                            const seriesVal = e.target.value;
+                            setFastSeries(seriesVal);
+
+                            let autoUnitType = '';
+                            if (fastSystem === 'RA') {
+                              if (seriesVal === '隱藏風管系列') {
+                                autoUnitType = '吊隱式';
+                              } else if (seriesVal === '家用MULTI系列' || seriesVal === 'SUPER MULTI系列') {
+                                autoUnitType = '壁掛式';
+                              } else if (seriesVal) {
+                                autoUnitType = '壁掛式';
+                              }
+                            } else if (fastSystem === 'SA') {
+                              autoUnitType = '';
+                            } else if (fastSystem === 'VRV') {
+                              const cascadeList = DYNAMIC_EQUIPMENT_CASCADE['VRV'] || [];
+                              const seriesObj = cascadeList.find(s => s.series === seriesVal);
+                              if (seriesObj && seriesObj.types && seriesObj.types.length > 0) {
+                                autoUnitType = seriesObj.types[0];
+                              }
+                            }
+                            setFastUnitType(autoUnitType);
+
+                            const hasSelected = rows.some(r => r.selected);
+                            const syncedRows = rows.map(r => {
+                              if (!hasSelected || r.selected) {
+                                const targetSys = r.system_type || fastSystem;
+                                const demandKcal = r.total_cooling_demand || (r.area_ping * (r.calc_basis || 500));
+                                const autoMatch = clientSideSelectEquipment(demandKcal, targetSys, seriesVal, autoUnitType, r.power_supply || fastOutdoorPower);
+                                const inPrice = lookupIndoorPrice(autoMatch.model);
+                                return {
+                                  ...r,
+                                  series: seriesVal,
+                                  unit_type: autoMatch.unit_type || autoUnitType,
+                                  best_match_model: autoMatch.model,
+                                  unit_count: autoMatch.qty || 1,
+                                  cap_kw: autoMatch.cap,
+                                  indoor_price: inPrice,
+                                  price: inPrice,
+                                  outdoor_model: autoMatch.outdoor_model || ''
+                                };
+                              }
+                              return r;
+                            });
+
+                            const { updatedRows, groups } = autoGroupAllRows(syncedRows, fastSystem, seriesVal, fastOutdoorType, fastOutdoorPower, autoUnitType, true, true);
+                            setRows(updatedRows);
+                            setOutdoorGroups(groups);
+                          }}
+                          style={{ backgroundColor: '#1e293b', color: fastSeries ? '#f59e0b' : '#94a3b8', border: '1px solid #334155', padding: '4px 8px', borderRadius: '6px', fontSize: '12.5px', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          <option value=""></option>
+                          {(DYNAMIC_EQUIPMENT_CASCADE[fastSystem] || []).map((item, idx) => (
+                            <option key={idx} value={item.series}>{item.series}</option>
+                          ))}
+                        </select>
                       </div>
-                      <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
-                        {[450, 500, 550, 600].map(k => (
-                          <button
-                            key={k}
-                            type="button"
-                            onClick={() => handleCellChange(activeIdx, 'calc_basis', k)}
+                    )}
+
+                    {/* 🎯 3. 室內機型式 - 僅在第三步室內機選用顯示 */}
+                    {currentStep === 3 && (() => {
+                      const cascadeList = DYNAMIC_EQUIPMENT_CASCADE[fastSystem] || [];
+                      const seriesObj = cascadeList.find(s => s.series === fastSeries);
+                      const validTypes = seriesObj?.types || ["壁掛式"];
+                      const isUnitTypeLocked = Boolean(
+                        fastSeries && (
+                          (fastSystem === 'RA' && !['家用MULTI系列', 'SUPER MULTI系列'].includes(fastSeries)) ||
+                          (fastSystem === 'VRV' && validTypes.length === 1)
+                        )
+                      );
+
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>室內機型式:</span>
+                          <select
+                            value={fastUnitType}
+                            disabled={isUnitTypeLocked}
+                            onChange={(e) => {
+                              const unitVal = e.target.value;
+                              setFastUnitType(unitVal);
+
+                              const hasSelected = rows.some(r => r.selected);
+                              const syncedRows = rows.map(r => {
+                                if (!hasSelected || r.selected) {
+                                  const targetSys = r.system_type || fastSystem;
+                                  const targetSeries = r.series || fastSeries;
+                                  const demandKcal = r.total_cooling_demand || (r.area_ping * (r.calc_basis || 500));
+                                  const autoMatch = clientSideSelectEquipment(demandKcal, targetSys, targetSeries, unitVal, r.power_supply || fastOutdoorPower);
+                                  const inPrice = lookupIndoorPrice(autoMatch.model);
+                                  return {
+                                    ...r,
+                                    unit_type: autoMatch.unit_type || unitVal,
+                                    best_match_model: autoMatch.model,
+                                    unit_count: autoMatch.qty || 1,
+                                    cap_kw: autoMatch.cap,
+                                    indoor_price: inPrice,
+                                    price: inPrice,
+                                    outdoor_model: autoMatch.outdoor_model || ''
+                                  };
+                                }
+                                return r;
+                              });
+
+                              const { updatedRows, groups } = autoGroupAllRows(syncedRows, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, unitVal, false, true);
+                              setRows(updatedRows);
+                              setOutdoorGroups(groups);
+                            }}
+                            title={isUnitTypeLocked ? `此系列型式已確定為 [${fastUnitType}] (自動鎖定，不可編輯)` : "請選擇室內機型式"}
                             style={{
-                              flex: 1,
-                              padding: '6px 0',
+                              backgroundColor: isUnitTypeLocked ? '#334155' : '#1e293b',
+                              color: isUnitTypeLocked ? '#94a3b8' : (fastUnitType ? '#34d399' : '#94a3b8'),
+                              border: isUnitTypeLocked ? '1px solid #475569' : '1px solid #334155',
+                              padding: '4px 8px',
                               borderRadius: '6px',
-                              fontSize: '13px',
+                              fontSize: '12.5px',
                               fontWeight: 'bold',
-                              border: activeRow.calc_basis === k ? '1.5px solid #f59e0b' : '1px solid #334155',
-                              backgroundColor: activeRow.calc_basis === k ? 'rgba(245, 158, 11, 0.2)' : '#0f172a',
-                              color: activeRow.calc_basis === k ? '#f59e0b' : '#94a3b8',
-                              cursor: 'pointer'
+                              cursor: isUnitTypeLocked ? 'not-allowed' : 'pointer',
+                              opacity: isUnitTypeLocked ? 0.8 : 1
                             }}
                           >
-                            {k}
-                          </button>
-                        ))}
-                      </div>
+                            <option value=""></option>
+                            {validTypes.map((t, idx) => (
+                              <option key={idx} value={t}>{t}</option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })()}
 
-                      <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>環境加成偏置：</div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                        {[
-                          { key: '全內周', label: '全內周 (-10%)' },
-                          { key: '1面牆', label: '1面牆 (-5%)' },
-                          { key: '西曬', label: '西曬 (+6%)' },
-                          { key: '挑高', label: '挑高 (+4%)' },
-                          { key: '頂曬', label: '頂曬 (+5%)' }
-                        ].map(mod => {
-                          const isChecked = !!(activeRow.modifiers && (
-                            activeRow.modifiers[mod.key] || 
-                            (mod.key === '1面牆' && (activeRow.modifiers['1面牆'] || activeRow.modifiers['一面牆'] || activeRow.modifiers['二面牆']))
-                          ));
-                          return (
+                    {/* 🎯 4. 室外機型式 - 僅在第四步室外機選用時顯示 (解鎖支援下拉式自由修改) */}
+                    {currentStep === 4 && (() => {
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>室外機型式:</span>
+                          <select
+                            value={fastOutdoorType || '側吹單風扇'}
+                            onChange={(e) => handleFastOutdoorTypeChange(e.target.value)}
+                            title="請自由選擇室外機型式"
+                            style={{
+                              backgroundColor: '#1e293b',
+                              color: fastOutdoorType ? '#a855f7' : '#94a3b8',
+                              border: '1px solid #334155',
+                              padding: '4px 8px',
+                              borderRadius: '6px',
+                              fontSize: '12.5px',
+                              fontWeight: 'bold',
+                              cursor: 'pointer',
+                              opacity: 1
+                            }}
+                          >
+                            <option value="側吹單風扇">側吹單風扇</option>
+                            <option value="側吹雙風扇">側吹雙風扇</option>
+                            <option value="冷專上吹型">冷專上吹型</option>
+                            <option value="冷暖上吹型">冷暖上吹型</option>
+                          </select>
+                        </div>
+                      );
+                    })()}
+
+                    {/* 🎯 5. 室外機電源 - 僅在第四步室外機選用時顯示 (解鎖支援下拉式自由修改) */}
+                    {currentStep === 4 && (() => {
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 'bold' }}>室外機電源:</span>
+                          <select
+                            value={fastOutdoorPower || '1φ, 220V, 60Hz'}
+                            onChange={(e) => handleFastOutdoorPowerChange(e.target.value)}
+                            title="請自由選擇室外機電源"
+                            style={{
+                              backgroundColor: '#1e293b',
+                              color: fastOutdoorPower ? '#eab308' : '#94a3b8',
+                              border: '1px solid #334155',
+                              padding: '4px 8px',
+                              borderRadius: '6px',
+                              fontSize: '12.5px',
+                              fontWeight: 'bold',
+                              cursor: 'pointer',
+                              opacity: 1
+                            }}
+                          >
+                            <option value="1φ, 220V, 60Hz">1φ, 220V, 60Hz</option>
+                            <option value="3φ, 3P, 220V, 60Hz">3φ, 3P, 220V, 60Hz</option>
+                            <option value="3φ, 4P, 380V, 60Hz">3φ, 4P, 380V, 60Hz</option>
+                          </select>
+                        </div>
+                      );
+                    })()}
+
+                    {/* 🎯 共用室外機快捷按鈕 (置於室外機型式與電源右手邊，免按右鍵即可直接拆分與合併) */}
+                    {currentStep === 4 && (
+                      <button
+                        type="button"
+                        onClick={() => handleCreateGroupFromSelection()}
+                        title="先勾選左側空間後點擊，即可將勾選空間拆分或合併為共用同一台室外機"
+                        style={{
+                          backgroundColor: '#065f46',
+                          color: '#ecfdf5',
+                          border: '1px solid #34d399',
+                          padding: '4px 12px',
+                          borderRadius: '6px',
+                          fontSize: '12.5px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          boxShadow: '0 2px 6px rgba(16, 185, 129, 0.25)',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        <span>🔗</span>
+                        <span>共用室外機</span>
+                      </button>
+                    )}
+
+                    {/* 🎯 操作按鈕區 */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexWrap: 'wrap' }}>
+                      {/* 🎯 第2步負荷估算完成後前往第3步 */}
+                      {currentStep === 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentStep(3);
+                            toast.success('✨ 負荷估算確認無誤！進入第三步：室內機選用');
+                          }}
+                          title="確定負荷估算，前往第三步室內機選用"
+                          style={{
+                            backgroundColor: '#10b981',
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '6px 18px',
+                            borderRadius: '6px',
+                            fontSize: '13px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 10px rgba(16, 185, 129, 0.4)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            transition: 'all 0.2s ease'
+                          }}
+                        >
+                          <span>確定（前往第三步：室內機選用 ➔）</span>
+                        </button>
+                      )}
+
+                      {/* 🎯 第3步室內機選用完成後前往第4步 */}
+                      {currentStep === 3 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!userHasCustomGroups || rows.some(r => (r.system_type === 'VRV' || fastSystem === 'VRV') && !r.outdoorGroupId)) {
+                              const { updatedRows, groups } = autoGroupAllRows(rows, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
+                              setRows(updatedRows);
+                              setOutdoorGroups(groups);
+                            }
+                            setCurrentStep(4);
+                            toast.success('✨ 室內機已確定！進入第四步：室外機選用');
+                          }}
+                          style={{
+                            backgroundColor: '#0284c7',
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '6px 18px',
+                            borderRadius: '6px',
+                            fontSize: '13px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 8px rgba(2, 132, 199, 0.4)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px'
+                          }}
+                        >
+                          室內機確認無誤，前往「第四步：室外機選用」➔
+                        </button>
+                      )}
+
+                      {/* 🎯 第4步室外機選用完成後前往第5步 */}
+                      {currentStep === 4 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentStep(5);
+                            toast.success('✨ 室外機已確定！進入第五步：控制需求');
+                          }}
+                          style={{
+                            backgroundColor: '#0284c7',
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '6px 18px',
+                            borderRadius: '6px',
+                            fontSize: '13px',
+                            fontWeight: 'bold',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 8px rgba(2, 132, 199, 0.4)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px'
+                          }}
+                        >
+                          室外機確認無誤，前往「第五步：控制需求」➔
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* 🎯 第五步專屬視圖：控制需求 (無 / APP / 集控) */}
+                {currentStep === 5 && (
+                  <div style={{
+                    backgroundColor: '#0b1329',
+                    border: '1.5px solid #38bdf8',
+                    borderRadius: '8px',
+                    padding: '8px 12px',
+                    marginBottom: '8px',
+                    boxShadow: '0 2px 10px rgba(0,0,0,0.4)',
+                    flexShrink: 0
+                  }}>
+                    <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#38bdf8', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span>📱 第五步：控制需求</span>
+                      <span style={{ fontSize: '12px', color: '#94a3b8' }}>(支援複選：集中控制器與伶俐智能管理可同時選用，共同納入選機報價清冊)</span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px' }}>
+                      {[
+                        { mode: '無', title: '無需求', desc: '標準配置：各空間採用標準紅外線無線遙控器或有線液晶遙控器。', color: '#64748b' },
+                        { mode: 'APP', title: 'APP 遠端控制', desc: '智慧升級：選配 Daikin Mobile Controller，走 Wi-Fi 無線架構，手機平板遠端遙控與定時。', color: '#0284c7' },
+                        { mode: '集控', title: '集中控制器', desc: '商用集控：選配 Daikin 集中控制盤或 Intelligent Touch Manager (iTM) 集中監控各樓層。', color: '#8b5cf6' },
+                        { mode: '伶俐', title: '伶俐智能管理', desc: '智慧節能：選配大金伶俐智控管理器 (DCPF01/DCPH01H)，提供智慧雲端能耗管理與排程。', color: '#10b981' }
+                      ].map(opt => {
+                        const isChecked = selectedControlModes.includes(opt.mode);
+                        const isAppActive = selectedControlModes.includes('APP');
+                        const isDisabled = (opt.mode === '集控' && isAppActive);
+
+                        return (
+                          <div
+                            key={opt.mode}
+                            onClick={() => {
+                              if (isDisabled) {
+                                toast.warn('⚠️ 走 APP Wi-Fi 無線架構時不需/不可搭配集中控制器！');
+                                return;
+                              }
+                              handleToggleControlMode(opt.mode);
+                            }}
+                            style={{
+                              padding: '6px 10px',
+                              borderRadius: '6px',
+                              border: isDisabled ? '1px dashed #64748b' : (isChecked ? `2px solid ${opt.color}` : '1px solid #334155'),
+                              backgroundColor: isDisabled ? '#1e293b' : (isChecked ? 'rgba(2, 132, 199, 0.15)' : '#1e293b'),
+                              cursor: isDisabled ? 'not-allowed' : 'pointer',
+                              opacity: isDisabled ? 0.45 : 1,
+                              transition: 'all 0.15s ease',
+                              boxShadow: (isChecked && !isDisabled) ? `0 0 10px ${opt.color}55` : 'none',
+                              position: 'relative'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '3px' }}>
+                              <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span style={{ fontSize: '21px', fontWeight: 'bold', color: isDisabled ? '#94a3b8' : (isChecked ? '#38bdf8' : '#f8fafc'), lineHeight: 1.2 }}>
+                                  {opt.title}
+                                </span>
+                                {isDisabled && (
+                                  <span style={{ fontSize: '10px', padding: '1px 5px', borderRadius: '3px', backgroundColor: '#334155', color: '#f87171', border: '1px solid #64748b' }}>
+                                    🚫 無線架構免用
+                                  </span>
+                                )}
+                                {!isDisabled && isChecked && opt.mode !== '無' && (
+                                  <span style={{ fontSize: '10.5px', padding: '1px 5px', borderRadius: '3px', backgroundColor: `${opt.color}33`, color: opt.color, border: `1px solid ${opt.color}` }}>
+                                    已啟用
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: isDisabled ? '#64748b' : '#94a3b8', lineHeight: '1.3' }}>
+                              {opt.desc}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* 🎯 APP 遠端控制 Wi-Fi 無線架構提醒詞 Banner */}
+                    {selectedControlModes.includes('APP') && (
+                      <div style={{
+                        marginTop: '8px',
+                        padding: '8px 12px',
+                        borderRadius: '6px',
+                        backgroundColor: 'rgba(2, 132, 199, 0.12)',
+                        border: '1.5px solid #0284c7',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        boxShadow: '0 2px 8px rgba(2, 132, 199, 0.2)'
+                      }}>
+                        <span style={{ fontSize: '20px', flexShrink: 0 }}>💡</span>
+                        <div style={{ fontSize: '12.5px', color: '#e0f2fe', lineHeight: '1.45' }}>
+                          <strong style={{ color: '#38bdf8' }}>【Wi-Fi 無線架構提醒】：</strong>
+                          目前已選用 <strong>APP 遠端控制</strong>（走 Wi-Fi 無線架構，各室內機選配無線控制模組/APP卡）。
+                          若同步選用「<strong>伶俐智能管理</strong>」，設備將透過同區域網路 Wi-Fi 直接連線，
+                          <strong style={{ color: '#facc15' }}>無需外加 DCPA01 轉接器與 DCS301B61 集中控制器</strong>！
+                          系統已自動將不適用的集中控制器與 DCPA01 轉接器標示為<span style={{ color: '#f87171', fontWeight: 'bold' }}>灰底鎖定</span>，避免重複選購。
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+
+
+                <div
+                  className="table-scroll-container"
+                  onContextMenu={(e) => handleTableContextMenu(e, null)}
+                  style={{
+                    flex: currentStep === 5 ? 'none' : 1,
+                    maxHeight: currentStep === 5 ? '115px' : 'none',
+                    minHeight: 0,
+                    overflowX: 'auto',
+                    overflowY: 'auto',
+                    borderRadius: '8px',
+                    border: '1px solid #334155',
+                    backgroundColor: '#0b1329',
+                    position: 'relative',
+                    marginBottom: currentStep === 5 ? '6px' : 0
+                  }}
+                >
+                  <table style={styles.table}>
+                    <thead>
+                      <tr>
+                        <th style={{ ...styles.th, position: 'sticky', left: 0, top: 0, zIndex: 30, backgroundColor: '#1e293b', width: '34px', minWidth: '34px', maxWidth: '34px', padding: '6px 2px', textAlign: 'center' }}>
+                          <input
+                            type="checkbox"
+                            checked={rows.length > 0 && rows.every(r => r.selected)}
+                            onChange={(e) => toggleAllSelections(e.target.checked)}
+                            disabled={rows.length === 0}
+                            title="全選 / 全不選"
+                            style={{ cursor: 'pointer', scale: '1.05' }}
+                          />
+                        </th>
+                        <th style={{
+                          ...styles.th,
+                          position: 'sticky',
+                          left: '34px',
+                          top: 0,
+                          zIndex: 30,
+                          backgroundColor: '#1e293b',
+                          width: currentStep === 1 ? '135px' : '106px',
+                          minWidth: currentStep === 1 ? '135px' : '106px',
+                          maxWidth: currentStep === 1 ? '140px' : '110px',
+                          padding: '6px 4px'
+                        }}>
+                          空間名稱
+                        </th>
+
+                        {/* 🎯 空間拆分按鈕獨立欄位：當有超過 30m2 空間或已拆分空間時才出現，沒有就隱藏 */}
+                        {hasSplitEligibleSpace && (
+                          <th style={{
+                            ...styles.th,
+                            position: 'sticky',
+                            left: currentStep === 1 ? '169px' : '140px',
+                            top: 0,
+                            zIndex: 30,
+                            backgroundColor: '#1e293b',
+                            width: '62px',
+                            minWidth: '62px',
+                            maxWidth: '62px',
+                            padding: '6px 2px',
+                            textAlign: 'center',
+                            fontSize: '12px'
+                          }}>
+                            空間拆分
+                          </th>
+                        )}
+
+                        {/* 🎯 系統規格：僅第 3 步室內機選用時顯示 */}
+                        {currentStep === 3 && (
+                          <th style={{ ...styles.th, position: 'sticky', left: `${140 + splitColWidth}px`, top: 0, zIndex: 30, backgroundColor: '#1e293b', width: '65px', minWidth: '65px', padding: '6px 2px', textAlign: 'center' }}>系統規格</th>
+                        )}
+
+                        {/* 🎯 面積(㎡/坪數)：Sticky 固定 */}
+                        <th style={{
+                          ...styles.th,
+                          position: 'sticky',
+                          left: currentStep === 1 ? `${169 + splitColWidth}px` : (currentStep === 3 ? `${205 + splitColWidth}px` : `${140 + splitColWidth}px`),
+                          top: 0,
+                          zIndex: 30,
+                          backgroundColor: '#1e293b',
+                          width: '108px',
+                          minWidth: '108px',
+                          boxShadow: '4px 0 8px rgba(0,0,0,0.6)',
+                          textAlign: 'center',
+                          padding: '6px 4px'
+                        }}>
+                          面積(㎡/坪數)
+                        </th>
+
+                        {/* 🎯 第 2 步負荷估算時專屬欄位：基準、環境加成百分比偏置 (已整合特殊熱源) */}
+                        {currentStep === 2 && (
+                          <>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, minWidth: '95px' }}>基準(kcal/h/坪)</th>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, minWidth: '380px' }}>環境加成百分比偏置</th>
+                          </>
+                        )}
+
+                        {/* 🎯 總需求欄位 */}
+                        <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#f59e0b', textAlign: 'center', minWidth: '110px' }}>
+                          總需求
+                        </th>
+
+                        {/* 🎯 第 3 步室內機選用時專屬欄位：室內機系列別、室內機型式 */}
+                        {currentStep === 3 && (
+                          <>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#f59e0b', minWidth: '105px' }}>室內機系列別</th>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#34d399', minWidth: '80px' }}>室內機型式</th>
+                          </>
+                        )}
+
+                        {/* 🎯 室內機型號、單機能力、台數、總冷房能力：自第 3 步室內機選用開始顯示 */}
+                        {currentStep >= 3 && (
+                          <>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, minWidth: '120px' }}>室內機型號</th>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#38bdf8', backgroundColor: '#1e293b', minWidth: '65px', textAlign: 'center' }}>單機能力</th>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, minWidth: '45px', textAlign: 'center' }}>台數</th>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#a855f7', minWidth: '75px', textAlign: 'center' }}>總冷房能力</th>
+                          </>
+                        )}
+
+                        {/* 🎯 室外機欄位：自第 4 步室外機選用開始顯示 */}
+                        {currentStep >= 4 && (
+                          <>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#38bdf8', backgroundColor: '#1e293b', minWidth: '130px' }}>室外機型號</th>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#eab308', backgroundColor: '#1e293b', minWidth: '135px', textAlign: 'center' }}>室外機電源</th>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#34d399', backgroundColor: '#1e293b', minWidth: '50px', textAlign: 'center' }}>室外機台數</th>
+                            <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#a855f7', backgroundColor: '#1e293b', minWidth: '75px', textAlign: 'center' }}>室外機冷房能力</th>
+                            {(fastSystem === 'VRV' || rows.some(r => r.system_type === 'VRV')) && (
+                              <th style={{ ...styles.th, position: 'sticky', top: 0, zIndex: 20, color: '#34d399', backgroundColor: '#1e293b', minWidth: '80px', textAlign: 'center' }}>連結率 (%)</th>
+                            )}
+                          </>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {loading ? (
+                        <tr><td colSpan={currentStep === 2 ? 6 : (currentStep === 3 ? 11 : ((fastSystem === "VRV" || rows.some(r => r.system_type === "VRV")) ? 13 : 12))} style={{ textAlign: 'center', padding: '50px', color: '#94a3b8' }}>🔄 正在啟用雙軌影像引擎分析，請稍候...</td></tr>
+                      ) : rows.length === 0 ? (
+                        <tr><td colSpan={currentStep === 2 ? 6 : (currentStep === 3 ? 11 : ((fastSystem === "VRV" || rows.some(r => r.system_type === "VRV")) ? 13 : 12))} style={{ textAlign: 'center', padding: '30px', color: '#475569' }}>暫無數據。請上傳圖面並執行解析。</td></tr>
+                      ) : (
+                        (() => {
+                          // 🎯 預先歸納未分配群組的 VRV 空間（確保 VRV 系統預設必定屬於同一套系統，避免被拆散為多台 1對1）
+                          const defaultVrvIndices = rows.map((r, i) => {
+                            const g = outdoorGroups.find(grp => grp.id === r.outdoorGroupId);
+                            const isV = (r.system_type === 'VRV' || (!r.system_type && fastSystem === 'VRV') || (r.best_match_model && r.best_match_model.startsWith('FX')));
+                            return (isV && !g) ? i : null;
+                          }).filter(i => i !== null);
+
+                          let fallbackVrvCard = null;
+                          if (defaultVrvIndices.length > 0) {
+                            const vrvSpaces = defaultVrvIndices.map(i => rows[i]);
+                            const sumIndoorIndex = vrvSpaces.reduce((acc, sp) => acc + (lookupIndoorCapIndex(sp.best_match_model) * (sp.unit_count || 1)), 0);
+                            const targetPwr = fastOutdoorPower || '3φ, 4P, 380V, 60Hz';
+                            let candidates = getOutdoorModelsForSystem('VRV', fastSeries || '低靜壓(無排水泵)', targetType, targetPwr);
+                            if (!candidates || candidates.length === 0) {
+                              candidates = getOutdoorModelsForSystem('VRV', '', targetType, targetPwr);
+                            }
+                            if (!candidates || candidates.length === 0) {
+                              candidates = OUTDOOR_UNITS_DB.filter(m => m.system === 'VRV' && (!targetType || m.outdoor_type === targetType) && (!targetPwr || m.power_supply === targetPwr));
+                            }
+                            const sortedCandidates = [...candidates].sort((a, b) => (a.cap_index || a.cap_kw * 10) - (b.cap_index || b.cap_kw * 10));
+                            const matchedOutdoor = sortedCandidates.find(m => {
+                              const outCapIdx = m.cap_index || (m.cap_kw * 10);
+                              return ((sumIndoorIndex / outCapIdx) * 100.0) <= 130.0;
+                            }) || sortedCandidates[sortedCandidates.length - 1] || { model: 'RXYMQ8TYLT', cap_kw: 20.0, cap_index: 180.0 };
+
+                            fallbackVrvCard = {
+                              id: '__fallback_vrv_system__',
+                              name: `VRV 系統 (${matchedOutdoor.model})`,
+                              system_type: 'VRV',
+                              outdoor_model: matchedOutdoor.model,
+                              outdoor_cap_kw: matchedOutdoor.cap_kw,
+                              outdoor_cap_index: matchedOutdoor.cap_index || (matchedOutdoor.cap_kw * 10),
+                              outdoor_count: 1,
+                              outdoor_price: lookupOutdoorPrice(matchedOutdoor.model),
+                              power_supply: targetPwr,
+                              color: GROUP_COLOR_PALETTE[0] || { bg: 'rgba(59, 130, 246, 0.32)', border: '#3b82f6' },
+                              space_indices: defaultVrvIndices,
+                              isFallback: true
+                            };
+                          }
+
+                          return rows.map((row, index) => {
+                            const isFallbackVrv = defaultVrvIndices.includes(index);
+                            const gCard = outdoorGroups.find(g => g.id === row.outdoorGroupId) || (isFallbackVrv ? fallbackVrvCard : null);
+                            const SOLID_GROUP_BGS = {
+                              'rgba(59, 130, 246, 0.32)': '#132247',
+                              'rgba(16, 185, 129, 0.32)': '#0c2e24',
+                              'rgba(245, 158, 11, 0.32)': '#33240d',
+                              'rgba(236, 72, 153, 0.32)': '#331326',
+                              'rgba(139, 92, 246, 0.32)': '#22153b',
+                              'rgba(6, 182, 212, 0.32)': '#092933',
+                              'rgba(249, 115, 22, 0.32)': '#331a0c',
+                              'rgba(168, 85, 247, 0.32)': '#28143b',
+                            };
+                            const solidRowBg = (gCard && gCard.color) ? (SOLID_GROUP_BGS[gCard.color.bg] || '#111e38') : (index % 2 === 1 ? '#0f172a' : '#0b1329');
+                            const rowColorStyle = (gCard && gCard.color) ? {
+                              backgroundColor: gCard.color.bg || 'transparent',
+                              borderLeft: `4px solid ${gCard.color.border || '#3b82f6'}`
+                            } : {};
+                            const isVRV = (row.system_type === 'VRV' || (!row.system_type && fastSystem === 'VRV') || gCard?.system_type === 'VRV' || isFallbackVrv);
+
+                            return (
+                              <tr
+                                key={index}
+                                draggable={true}
+                                onDragStart={(e) => handleRowDragStart(e, index)}
+                                onDragOver={(e) => handleRowDragOver(e, index)}
+                                onDrop={(e) => handleRowDrop(e, index)}
+                                onDragEnd={handleRowDragEnd}
+                                onContextMenu={(e) => handleTableContextMenu(e, index)}
+                                onClick={(e) => {
+                                  if (e.ctrlKey || e.metaKey) {
+                                    lastCtrlPosRef.current = { x: e.clientX, y: e.clientY };
+                                    hasCtrlClickedRef.current = true;
+                                    handleCellChange(index, 'selected', !row.selected);
+                                  }
+                                }}
+                                title="💡 提示：按滑鼠右鍵可選擇「🎯 套用至已勾選空間」或「🔗 併入同一台室外機」！按住 ⋮⋮ 可拖曳排序！"
+                                style={{
+                                  opacity: draggedRowIndex === index ? 0.35 : (row.selected ? 1 : (gCard ? 0.9 : 0.45)),
+                                  borderTop: dragOverRowIndex === index ? '3px solid #38bdf8' : undefined,
+                                  backgroundColor: dragOverRowIndex === index ? 'rgba(56, 189, 248, 0.15)' : (rowColorStyle.backgroundColor || 'transparent'),
+                                  transition: 'all 0.2s ease',
+                                  cursor: 'grab',
+                                  ...rowColorStyle
+                                }}
+                              >
+                                <td style={{ ...styles.td, position: 'sticky', left: 0, zIndex: 15, backgroundColor: solidRowBg, width: '34px', minWidth: '34px', maxWidth: '34px', padding: '6px 2px', textAlign: 'center' }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={row.selected}
+                                    onChange={(e) => {
+                                      hasCtrlClickedRef.current = true;
+                                      handleCellChange(index, 'selected', e.target.checked);
+                                    }}
+                                    onClick={(e) => {
+                                      lastCtrlPosRef.current = { x: e.clientX, y: e.clientY };
+                                      if (e.ctrlKey || e.metaKey) {
+                                        hasCtrlClickedRef.current = true;
+                                      }
+                                    }}
+                                    style={{ cursor: 'pointer', scale: '1.05' }}
+                                  />
+                                </td>
+
+                                <td style={{
+                                  ...styles.td,
+                                  position: 'sticky',
+                                  left: '34px',
+                                  zIndex: 15,
+                                  backgroundColor: solidRowBg,
+                                  width: currentStep === 1 ? '135px' : '106px',
+                                  minWidth: currentStep === 1 ? '135px' : '106px',
+                                  maxWidth: currentStep === 1 ? '140px' : '110px',
+                                  padding: '6px 4px',
+                                  fontWeight: 'bold',
+                                  color: '#34d399'
+                                }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%' }}>
+                                    <input
+                                      type="text"
+                                      value={row.space_name || ''}
+                                      onChange={(e) => handleCellChange(index, 'space_name', e.target.value)}
+                                      placeholder="空間名稱"
+                                      style={{
+                                        backgroundColor: '#0f172a',
+                                        border: row.splitGroupId ? '1.5px solid #0284c7' : '1px solid #34d399',
+                                        color: row.splitGroupId ? '#38bdf8' : '#34d399',
+                                        padding: '4px 6px',
+                                        borderRadius: '4px',
+                                        fontSize: '12.5px',
+                                        fontWeight: 'bold',
+                                        width: currentStep === 1 ? '98px' : '96px',
+                                        boxSizing: 'border-box'
+                                      }}
+                                      disabled={!row.selected && !row.outdoorGroupId}
+                                      title="可自由編輯空間名稱"
+                                    />
+                                    {currentStep === 1 && (
+                                      <span
+                                        style={{
+                                          cursor: 'grab',
+                                          color: '#38bdf8',
+                                          fontSize: '15px',
+                                          fontWeight: 'bold',
+                                          padding: '1px 2px',
+                                          userSelect: 'none'
+                                        }}
+                                        title="按住拖曳可調整此空間上下排序"
+                                      >
+                                        ⋮⋮
+                                      </span>
+                                    )}
+                                  </div>
+                                  {row.splitGroupId && (() => {
+                                    const check = getSplitGroupCapCheck(row.splitGroupId);
+                                    if (!check) return null;
+                                    return (
+                                      <div
+                                        style={{
+                                          marginTop: '3px',
+                                          padding: '1px 4px',
+                                          borderRadius: '3px',
+                                          fontSize: '10px',
+                                          fontWeight: 'bold',
+                                          backgroundColor: check.isSatisfied ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.2)',
+                                          color: check.isSatisfied ? '#34d399' : '#f87171',
+                                          border: `1px solid ${check.isSatisfied ? '#10b981' : '#ef4444'}`,
+                                          whiteSpace: 'nowrap',
+                                          display: 'inline-block'
+                                        }}
+                                        title={`母空間總負荷基準：${check.parentDemandKw} kW，雙機合計能力：${check.totalCap} kW`}
+                                      >
+                                        {check.isSatisfied ? `✅ 雙機 ${check.totalCap}kW ≥ 總需求 ${check.parentDemandKw}kW` : `⚠️ 雙機 ${check.totalCap}kW < 總需求 ${check.parentDemandKw}kW`}
+                                      </div>
+                                    );
+                                  })()}
+                                </td>
+
+                                {/* 🎯 空間拆分按鈕獨立欄位：當有超過 30m2 空間或已拆分空間時才出現，沒有就隱藏 */}
+                                {hasSplitEligibleSpace && (
+                                  <td style={{
+                                    ...styles.td,
+                                    position: 'sticky',
+                                    left: currentStep === 1 ? '169px' : '140px',
+                                    zIndex: 15,
+                                    backgroundColor: solidRowBg,
+                                    width: '62px',
+                                    minWidth: '62px',
+                                    maxWidth: '62px',
+                                    padding: '6px 2px',
+                                    textAlign: 'center'
+                                  }}>
+                                    {(() => {
+                                      if (row.splitGroupId) {
+                                        return (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleMergeSplitSpaces(row.splitGroupId)}
+                                            title="點擊將外牆側與內側重新合併為單一空間"
+                                            style={{
+                                              backgroundColor: '#065f46',
+                                              color: '#a7f3d0',
+                                              border: '1px solid #10b981',
+                                              padding: '3px 5px',
+                                              borderRadius: '4px',
+                                              fontSize: '11px',
+                                              cursor: 'pointer',
+                                              fontWeight: 'bold',
+                                              whiteSpace: 'nowrap'
+                                            }}
+                                          >
+                                            🔗 合併
+                                          </button>
+                                        );
+                                      }
+                                      if ((row.area_m2 >= 30) || (row.space_name && (row.space_name.includes('客餐廳') || row.space_name.includes('開放')))) {
+                                        return (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleSplitSpace(index)}
+                                            title="此空間面積超過 30㎡，點擊自動依外牆側/內側拆分為兩台室內機配置（維持平均負荷）"
+                                            style={{
+                                              backgroundColor: '#b45309',
+                                              color: '#fef3c7',
+                                              border: '1px solid #f59e0b',
+                                              padding: '3px 5px',
+                                              borderRadius: '4px',
+                                              fontSize: '11px',
+                                              cursor: 'pointer',
+                                              fontWeight: 'bold',
+                                              whiteSpace: 'nowrap'
+                                            }}
+                                          >
+                                            ✂️ 拆分2台
+                                          </button>
+                                        );
+                                      }
+                                      return <span style={{ color: '#475569', fontSize: '13px' }}>-</span>;
+                                    })()}
+                                  </td>
+                                )}
+
+                                {currentStep === 3 && (
+                                  <td style={{ ...styles.td, position: 'sticky', left: `${140 + splitColWidth}px`, zIndex: 15, backgroundColor: solidRowBg, width: '65px', minWidth: '65px', padding: '6px 2px', textAlign: 'center' }}>
+                                    <select
+                                      value={row.system_type || 'VRV'}
+                                      onChange={(e) => handleCellChange(index, 'system_type', e.target.value)}
+                                      style={{ ...styles.selectSys, padding: '3px 4px', fontSize: '12px' }}
+                                    >
+                                      <option value="RA">RA</option>
+                                      <option value="SA">SA</option>
+                                      <option value="VRV">VRV</option>
+                                    </select>
+                                  </td>
+                                )}
+
+                                <td style={{
+                                  ...styles.td,
+                                  position: 'sticky',
+                                  left: currentStep === 1 ? `${169 + splitColWidth}px` : (currentStep === 3 ? `${205 + splitColWidth}px` : `${140 + splitColWidth}px`),
+                                  zIndex: 15,
+                                  backgroundColor: solidRowBg,
+                                  width: '108px',
+                                  minWidth: '108px',
+                                  boxShadow: '4px 0 8px rgba(0,0,0,0.6)',
+                                  textAlign: 'center',
+                                  whiteSpace: 'nowrap',
+                                  padding: '6px 4px'
+                                }}>
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '13.5px', fontWeight: 'bold' }}>
+                                    <span style={{ color: '#a7f3d0' }}>{row.area_m2} ㎡</span>
+                                    <span style={{ color: '#64748b' }}>/</span>
+                                    <span style={{ color: '#38bdf8' }}>{row.area_ping} 坪</span>
+                                  </div>
+                                </td>
+
+                                {/* 🎯 第二步結束後進入第三步室外機選型時，自動隱藏負荷細項與總需求(kcal/h)以釋放表格寬度 */}
+                                {currentStep === 2 && (
+                                  <>
+                                    <td style={styles.td}>
+                                      <input
+                                        type="number"
+                                        value={row.calc_basis}
+                                        onChange={(e) => handleCellChange(index, 'calc_basis', e.target.value)}
+                                        style={{
+                                          ...styles.inputNum,
+                                          color: row.is_unknown_space ? '#ef4444' : '#f8fafc',
+                                          fontWeight: row.is_unknown_space ? 'bold' : 'normal',
+                                          border: row.is_unknown_space ? '1px solid #ef4444' : '1px solid #475569'
+                                        }}
+                                      />
+                                      {row.splitGroupId && (() => {
+                                        const curParentKw = getSplitGroupCapCheck(row.splitGroupId)?.parentDemandKw || row.splitParentDemandKw || 0;
+                                        return (
+                                          <div style={{ fontSize: '10px', color: '#38bdf8', marginTop: '2px', whiteSpace: 'nowrap' }} title="拆分後維持母空間平均負荷基準">
+                                            平均負荷 (總需 {curParentKw}kW)
+                                          </div>
+                                        );
+                                      })()}
+                                    </td>
+
+                                    <td style={styles.td}>
+                                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', maxWidth: '420px' }}>
+                                        {[
+                                          { label: '全內周(-10%)', key: '全內周' },
+                                          { label: '1面牆(-5%)', key: '1面牆' },
+                                          { label: '西曬(+6%)', key: '西曬' },
+                                          { label: '挑高(+4%)', key: '挑高' },
+                                          { label: '頂曬(+5%)', key: '頂曬' }
+                                        ].map((mod) => {
+                                          const isChecked = !!(row.modifiers && (
+                                            row.modifiers[mod.key] ||
+                                            (mod.key === '1面牆' && (row.modifiers['1面牆'] || row.modifiers['一面牆'] || row.modifiers['二面牆']))
+                                          ));
+                                          return (
+                                            <label
+                                              key={mod.key}
+                                              style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '4px',
+                                                fontSize: '12px',
+                                                backgroundColor: isChecked ? '#1e293b' : '#0f172a',
+                                                border: isChecked ? '1px solid #38bdf8' : '1px solid #334155',
+                                                color: isChecked ? '#38bdf8' : '#94a3b8',
+                                                padding: '3px 6px',
+                                                borderRadius: '4px',
+                                                cursor: 'pointer',
+                                                fontWeight: isChecked ? 'bold' : 'normal'
+                                              }}
+                                            >
+                                              <input
+                                                type="checkbox"
+                                                checked={isChecked}
+                                                onChange={(e) => {
+                                                  const checked = e.target.checked;
+                                                  handleCellChange(index, 'modifiers', checked, mod.key);
+                                                  if (mod.key === '1面牆') {
+                                                    handleCellChange(index, 'modifiers', checked, '二面牆');
+                                                  }
+                                                }}
+                                              />
+                                              {mod.label}
+                                            </label>
+                                          );
+                                        })}
+
+                                        {/* 🎯 特殊熱源勾選項：未勾選時僅呈現標籤；勾選時標籤亮起並動態彈出輸入框 (自動取消前導 0) */}
+                                        {(() => {
+                                          const isSpecialHeatChecked = Boolean(row.has_special_heat || (parseFloat(row.special_kw) > 0));
+                                          let rawVal = (row.special_kw !== undefined && row.special_kw !== null) ? String(row.special_kw) : '';
+                                          if (/^0+[1-9]/.test(rawVal)) {
+                                            rawVal = rawVal.replace(/^0+/, '');
+                                          }
+                                          const displayVal = (rawVal === '' && isSpecialHeatChecked) ? '' : rawVal;
+                                          return (
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                              <label
+                                                style={{
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  gap: '4px',
+                                                  fontSize: '12px',
+                                                  backgroundColor: isSpecialHeatChecked ? 'rgba(245, 158, 11, 0.25)' : '#0f172a',
+                                                  border: isSpecialHeatChecked ? '1.5px solid #f59e0b' : '1px solid #334155',
+                                                  color: isSpecialHeatChecked ? '#f59e0b' : '#94a3b8',
+                                                  padding: '3px 6px',
+                                                  borderRadius: '4px',
+                                                  cursor: 'pointer',
+                                                  fontWeight: isSpecialHeatChecked ? 'bold' : 'normal',
+                                                  transition: 'all 0.2s ease',
+                                                  boxShadow: isSpecialHeatChecked ? '0 0 6px rgba(245, 158, 11, 0.4)' : 'none'
+                                                }}
+                                              >
+                                                <input
+                                                  type="checkbox"
+                                                  checked={isSpecialHeatChecked}
+                                                  onChange={(e) => {
+                                                    const checked = e.target.checked;
+                                                    handleCellChange(index, 'has_special_heat', checked);
+                                                    if (!checked) {
+                                                      handleCellChange(index, 'special_kw', 0);
+                                                    } else if (!row.special_kw || parseFloat(row.special_kw) === 0) {
+                                                      handleCellChange(index, 'special_kw', '');
+                                                    }
+                                                  }}
+                                                  style={{ cursor: 'pointer' }}
+                                                />
+                                                特殊熱源
+                                              </label>
+
+                                              {isSpecialHeatChecked && (
+                                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', marginLeft: '2px' }}>
+                                                  <input
+                                                    type="number"
+                                                    step="0.1"
+                                                    min="0"
+                                                    value={displayVal}
+                                                    onChange={(e) => {
+                                                      let val = e.target.value;
+                                                      if (/^0+[1-9]/.test(val)) {
+                                                        val = val.replace(/^0+/, '');
+                                                      }
+                                                      handleCellChange(index, 'special_kw', val);
+                                                    }}
+                                                    onFocus={(e) => e.target.select()}
+                                                    placeholder="0"
+                                                    style={{
+                                                      ...styles.inputNum,
+                                                      width: '58px',
+                                                      padding: '2px 4px',
+                                                      fontSize: '12px',
+                                                      fontWeight: 'bold',
+                                                      color: '#f59e0b',
+                                                      border: '1.5px solid #f59e0b',
+                                                      backgroundColor: '#0b1329',
+                                                      textAlign: 'center',
+                                                      boxShadow: '0 0 6px rgba(245, 158, 11, 0.3)'
+                                                    }}
+                                                    title="請手動輸入特殊熱源數值 (以 0.1 kW 為單位)"
+                                                    autoFocus
+                                                  />
+                                                  <span style={{ fontSize: '12px', color: '#f59e0b', fontWeight: 'bold' }}>kW</span>
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
+                                      </div>
+                                    </td>
+                                  </>
+                                )}
+
+                                <td style={{ ...styles.td, color: '#f59e0b', fontWeight: 'bold', fontSize: '12.5px', textAlign: 'center' }}>
+                                  <div>{((row.total_cooling_demand || 0) / 860.0).toFixed(1)} kW</div>
+                                  <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 'normal' }}>{Math.round(row.total_cooling_demand || 0).toLocaleString()} kcal/h</div>
+                                  {row.splitGroupId && (() => {
+                                    const curParentKw = getSplitGroupCapCheck(row.splitGroupId)?.parentDemandKw || row.splitParentDemandKw || 0;
+                                    return (
+                                      <div style={{ fontSize: '10px', color: '#38bdf8', marginTop: '1px' }}>
+                                        (母空間總需: {curParentKw} kW)
+                                      </div>
+                                    );
+                                  })()}
+                                </td>
+
+                                {currentStep === 3 && (
+                                  <>
+                                    <td style={styles.td}>
+                                      {(() => {
+                                        const cascadeList = DYNAMIC_EQUIPMENT_CASCADE[row.system_type || 'VRV'] || [];
+                                        const validSeriesList = cascadeList.map(s => s.series);
+                                        const currentSeries = (row.series && validSeriesList.includes(row.series))
+                                          ? row.series
+                                          : (validSeriesList[0] || '');
+
+                                        return (
+                                          <select
+                                            value={currentSeries}
+                                            onChange={(e) => handleCellChange(index, 'series', e.target.value)}
+                                            style={{ ...styles.selectSys, color: '#f59e0b', border: '1px solid #f59e0b', fontSize: '14px', maxWidth: '140px' }}
+                                          >
+                                            {!currentSeries && <option value="">--請選擇系列--</option>}
+                                            {cascadeList.map((sItem, sIdx) => (
+                                              <option key={sIdx} value={sItem.series}>{sItem.series}</option>
+                                            ))}
+                                          </select>
+                                        );
+                                      })()}
+                                    </td>
+
+                                    {(() => {
+                                      const cascadeList = DYNAMIC_EQUIPMENT_CASCADE[row.system_type || 'VRV'] || [];
+                                      const seriesObj = cascadeList.find(s => s.series === row.series);
+                                      const validTypes = seriesObj?.types || ["壁掛式", "吊隱式", "嵌入式", "天吊式"];
+                                      const isTypeLocked = validTypes.length === 1;
+                                      return (
+                                        <td style={styles.td}>
+                                          <select
+                                            value={row.unit_type || validTypes[0]}
+                                            disabled={isTypeLocked}
+                                            onChange={(e) => handleCellChange(index, 'unit_type', e.target.value)}
+                                            style={{
+                                              ...styles.selectSys,
+                                              color: isTypeLocked ? '#94a3b8' : '#34d399',
+                                              border: isTypeLocked ? '1px solid #475569' : '1px solid #34d399',
+                                              backgroundColor: isTypeLocked ? '#1e293b' : '#0f172a',
+                                              cursor: isTypeLocked ? 'not-allowed' : 'pointer',
+                                              fontSize: '14px'
+                                            }}
+                                          >
+                                            {validTypes.map((t, idx) => (
+                                              <option key={idx} value={t}>{t}</option>
+                                            ))}
+                                          </select>
+                                        </td>
+                                      );
+                                    })()}
+                                  </>
+                                )}
+
+                                {currentStep >= 3 && (
+                                  <>
+                                    <td style={styles.td}>
+                                      {(() => {
+                                        const candidates = getDynamicModelCandidates(
+                                          (row.total_cooling_demand || 0) / 860.0,
+                                          row.system_type || 'VRV',
+                                          row.series,
+                                          row.unit_type,
+                                          row.best_match_model
+                                        );
+                                        const currentVal = (row.best_match_model && candidates.includes(row.best_match_model))
+                                          ? row.best_match_model
+                                          : (candidates[0] || '');
+
+                                        return (
+                                          <select
+                                            value={currentVal}
+                                            onChange={(e) => handleCellChange(index, 'best_match_model', e.target.value)}
+                                            style={{ ...styles.selectSys, width: '155px', color: '#34d399', fontWeight: 'bold', fontSize: '14px' }}
+                                          >
+                                            {!currentVal && <option value="">--請選擇型號--</option>}
+                                            {candidates.map((m, mIdx) => (
+                                              <option key={mIdx} value={m}>{m}</option>
+                                            ))}
+                                          </select>
+                                        );
+                                      })()}
+                                    </td>
+
+                                    <td style={{ ...styles.td, color: '#38bdf8', fontWeight: 'bold', fontSize: '14px' }}>
+                                      {(row.cap_kw || row.best_match_model) ? `${parseFloat(row.cap_kw || lookupModelCapKw(row.best_match_model)).toFixed(1)} kW` : '-'}
+                                    </td>
+
+                                    <td style={styles.td}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <input
+                                          type="number"
+                                          min="1"
+                                          max="10"
+                                          value={row.unit_count || 1}
+                                          onChange={(e) => handleCellChange(index, 'unit_count', parseInt(e.target.value) || 1)}
+                                          style={styles.inputQty}
+                                        />
+                                        <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 'bold' }}>台</span>
+                                      </div>
+                                    </td>
+
+                                    <td style={{ ...styles.td, color: '#a855f7', fontWeight: 'bold', fontSize: '14px' }}>
+                                      {(row.cap_kw || row.best_match_model) ? `${((parseFloat(row.cap_kw || lookupModelCapKw(row.best_match_model)) || 0) * (row.unit_count || 1)).toFixed(1)} kW` : '-'}
+                                    </td>
+                                  </>
+                                )}
+
+                                {/* 🎯 室外機延伸: 供應電源、室外機型號、室外機台數、冷房能力與連結率 */}
+                                {(() => {
+                                  const hasActiveSys = Boolean(row.system_type || fastSystem);
+                                  const hasActiveSeries = Boolean(row.series || fastSeries);
+                                  const targetPower = (gCard?.power_supply) || row.power_supply || fastOutdoorPower;
+
+                                  if (gCard) {
+                                    const gIndices = isFallbackVrv ? defaultVrvIndices : rows.map((r, i) => r.outdoorGroupId === gCard.id ? i : null).filter(i => i !== null);
+                                    const isFirstInGroup = (gIndices[0] === index);
+                                    const gSpan = gIndices.length;
+
+                                    if (!isFirstInGroup) {
+                                      return null;
+                                    }
+
+                                    const gSpaces = gIndices.map(i => rows[i]).filter(Boolean);
+                                    const isIndoorSelectionComplete = hasActiveSeries && gSpaces.some(sp => Boolean(sp.best_match_model));
+                                    const curOutModel = gCard.outdoor_model;
+                                    const outObj = OUTDOOR_UNITS_DB.find(m => m.model === curOutModel);
+                                    const effectiveGroupSeries = (gSpaces[0]?.series)
+                                      || (outObj && outObj.series)
+                                      || gCard.series
+                                      || (curOutModel?.startsWith('2MXP') ? 'SUPER MULTI系列' : (curOutModel?.startsWith('2MXM') || curOutModel?.startsWith('3MXM') || curOutModel?.startsWith('4MXM') ? '家用MULTI系列' : (row.series || fastSeries)));
+                                    let validCandidateList = getOutdoorModelsForSystem(gCard.system_type, effectiveGroupSeries, fastOutdoorType, targetPower);
+                                    if (validCandidateList.length === 0) {
+                                      validCandidateList = getOutdoorModelsForSystem(gCard.system_type, '', '', targetPower);
+                                    }
+
+                                    // 🎯 確保 Multi 候選機型 (如 2MXP85ZVLT, 2MXP50ZVLT 等) 完整呈現於下拉選單
+                                    if (outObj && outObj.series) {
+                                      const sameSeriesOutdoors = OUTDOOR_UNITS_DB.filter(m => m.system === gCard.system_type && m.series === outObj.series && (!targetPower || m.power_supply === targetPower));
+                                      const existingModels = new Set(validCandidateList.map(m => m.model));
+                                      sameSeriesOutdoors.forEach(m => {
+                                        if (!existingModels.has(m.model)) {
+                                          validCandidateList.push(m);
+                                          existingModels.add(m.model);
+                                        }
+                                      });
+                                    }
+
+                                    // 🎯 確保 VRV 候選機型在同型式 (如側吹雙風扇) 下完整呈現在下拉選單中，即使電源不同亦可自由切換 (選定時自動同步室外機電源)
+                                    if (gCard.system_type === 'VRV') {
+                                      const vrvSameTypeOutdoors = OUTDOOR_UNITS_DB.filter(m => m.system === 'VRV' && (!fastOutdoorType || m.outdoor_type === fastOutdoorType));
+                                      const existingModels = new Set(validCandidateList.map(m => m.model));
+                                      vrvSameTypeOutdoors.forEach(m => {
+                                        if (!existingModels.has(m.model)) {
+                                          validCandidateList.push(m);
+                                          existingModels.add(m.model);
+                                        }
+                                      });
+                                    }
+
+                                    if (curOutModel && !validCandidateList.some(m => m.model === curOutModel)) {
+                                      const objToAdd = outObj || OUTDOOR_UNITS_DB.find(m => m.model === curOutModel) || { model: curOutModel, cap_kw: gCard.outdoor_cap_kw || 20.0, cap_index: gCard.outdoor_cap_index || 180.0 };
+                                      validCandidateList.unshift(objToAdd);
+                                    }
+                                    validCandidateList.sort((a, b) => (a.cap_kw || 0) - (b.cap_kw || 0));
+                                    const isNoModel = (!hasActiveSys || !isIndoorSelectionComplete) ? false : (!gCard.outdoor_model || gCard.outdoor_model === '無此機型' || validCandidateList.length === 0);
+                                    const isPowerValid = isNoModel ? true : isValidOutdoorPower(gCard.outdoor_model, targetPower);
+
+                                    // 🎯 1. 分子：同系統所有室內機能力指數加總 (能力指數 x 台數) 與總冷房能力 kW 需求
+                                    const sumIndoorIndex = gSpaces.reduce((acc, sp) => {
+                                      const singleIdx = lookupIndoorCapIndex(sp.best_match_model);
+                                      const qty = sp.unit_count || 1;
+                                      return acc + (singleIdx * qty);
+                                    }, 0);
+
+                                    const sumIndoorKw = gSpaces.reduce((acc, sp) => {
+                                      const cap = parseFloat(sp.cap_kw || lookupModelCapKw(sp.best_match_model)) || 0;
+                                      const qty = sp.unit_count || 1;
+                                      return acc + (cap * qty);
+                                    }, 0);
+
+                                    // 🎯 2. 分母與能力：動態參照選定室外機型號之冷房能力 (kW) 與室外機能力指數
+                                    const matchedOutdoorObj = OUTDOOR_UNITS_DB.find(m => m.model === gCard.outdoor_model);
+                                    const outdoorCapKw = (!isNoModel && isPowerValid && matchedOutdoorObj)
+                                      ? matchedOutdoorObj.cap_kw
+                                      : (gCard.outdoor_cap_kw || (matchedOutdoorObj ? matchedOutdoorObj.cap_kw : 0));
+                                    const outdoorCapIndex = (!isNoModel && isPowerValid && matchedOutdoorObj)
+                                      ? (matchedOutdoorObj.cap_index || (matchedOutdoorObj.cap_kw * 10.0) || 200.0)
+                                      : (gCard.outdoor_cap_index || (outdoorCapKw * 10.0) || 200.0);
+
+                                    // 🎯 3. 超過能力上限檢查與連機台數下限/上限驗證
+                                    const maxConnectableKw = getMaxConnectableCapKw(gCard.outdoor_model, outdoorCapKw);
+                                    const isExceedCapacity = (!isNoModel && isPowerValid && outdoorCapKw > 0) ? (sumIndoorKw > maxConnectableKw) : false;
+
+                                    const getModelMinUnits = (mName) => {
+                                      if (!mName) return 1;
+                                      if (mName && (mName.startsWith('2MXM') || mName.startsWith('2MXP') || mName.startsWith('3MXM') || mName.startsWith('4MXM'))) {
+                                        return 2;
+                                      }
+                                      return 1;
+                                    };
+                                    const getModelMaxUnits = (mName) => {
+                                      if (!mName) return 99;
+                                      if (mName.startsWith('2MXM') || mName.startsWith('2MXP')) return 2;
+                                      if (mName.startsWith('3MXM')) return 3;
+                                      if (mName.startsWith('4MXM')) return 4;
+                                      return 99;
+                                    };
+                                    const minAllowedUnits = getModelMinUnits(gCard.outdoor_model);
+                                    const maxAllowedUnits = getModelMaxUnits(gCard.outdoor_model);
+                                    const isMinUnitsViolated = (!isNoModel && gSpan < minAllowedUnits);
+                                    const isMaxUnitsExceeded = (!isNoModel && gSpan > maxAllowedUnits);
+
+                                    const isModelDisallowed = !isOutdoorModelCompatibleWithIndoors(gCard?.outdoor_model, gSpaces);
+                                    const isSelectionError = (!hasActiveSys || !isIndoorSelectionComplete) ? false : (isNoModel || !isPowerValid || isMinUnitsViolated || isMaxUnitsExceeded || isModelDisallowed || isExceedCapacity);
+
+                                    // 🎯 3. 連結率 (%) 樣式與警示規範：
+                                    const rawRatio = (!isNoModel && isPowerValid && outdoorCapIndex > 0) ? (sumIndoorIndex / outdoorCapIndex) * 100.0 : 0;
+                                    const connRatio = Math.round(rawRatio);
+                                    const isWarn = connRatio < 100 || connRatio > 120;
+                                    const ratioColor = connRatio < 100 ? '#ef4444' : (connRatio > 120 ? '#f97316' : (connRatio <= 110 ? '#34d399' : '#f59e0b'));
+
+                                    // 🎯 在還沒進入第四步室外機選用之前 (currentStep < 4)，室外機欄位皆先隱藏
+                                    if (currentStep < 4) {
+                                      return null;
+                                    }
+
+                                    return (
+                                      <>
+                                        <td
+                                          rowSpan={gSpan}
+                                          style={{
+                                            ...styles.td,
+                                            verticalAlign: 'middle',
+                                            textAlign: 'center',
+                                            backgroundColor: isSelectionError ? '#450a0a' : gCard.color.bg,
+                                            borderLeft: `4px solid ${gCard.color.border}`,
+                                            minWidth: '160px'
+                                          }}
+                                        >
+                                          <select
+                                            value={isNoModel ? '無此機型' : (!isPowerValid ? '' : ((isMinUnitsViolated || isMaxUnitsExceeded) ? '選型錯誤' : gCard.outdoor_model))}
+                                            onChange={(e) => handleOutdoorModelChange(gCard.id, e.target.value)}
+                                            style={{
+                                              backgroundColor: isSelectionError ? '#450a0a' : '#0f172a',
+                                              color: isSelectionError ? '#ef4444' : '#38bdf8',
+                                              border: isSelectionError ? '2px solid #ef4444' : '1px solid #38bdf8',
+                                              padding: '5px 10px',
+                                              borderRadius: '4px',
+                                              fontSize: '15px',
+                                              fontWeight: 'bold',
+                                              cursor: 'pointer'
+                                            }}
+                                            title={isNoModel ? "無此規格可支援之室外機型號" : (!isPowerValid ? `⚠️ 電源不符！室外機 [${gCard.outdoor_model}] 不支援 [${targetPower}] 電源` : (isMinUnitsViolated ? `⚠️ 選型錯誤：Multi 多聯室外機 [${gCard.outdoor_model}] 最少需連接 2 台室內機！` : (isMaxUnitsExceeded ? `⚠️ 選型錯誤：室外機型號 [${gCard.outdoor_model}] 最多僅支援連接 ${maxAllowedUnits} 台室內機！` : "")))}
+                                          >
+                                            {isNoModel && <option value="無此機型">無此機型</option>}
+                                            {!isNoModel && !isPowerValid && <option value="">⚠️ 電源不符</option>}
+                                            {!isNoModel && (isMinUnitsViolated || isMaxUnitsExceeded) && <option value="選型錯誤">⚠️ 選型錯誤 ({gCard.outdoor_model})</option>}
+                                            {validCandidateList.map((m, mIdx) => (
+                                              <option key={mIdx} value={m.model}>{m.model}</option>
+                                            ))}
+                                          </select>
+
+                                          {isSelectionError && (
+                                            <div
+                                              style={{
+                                                color: '#ef4444',
+                                                fontSize: '12.5px',
+                                                fontWeight: 'bold',
+                                                marginTop: '6px',
+                                                lineHeight: '1.3',
+                                                backgroundColor: 'rgba(239, 68, 68, 0.18)',
+                                                padding: '4px 6px',
+                                                borderRadius: '4px',
+                                                border: '1px solid #ef4444'
+                                              }}
+                                              title={isNoModel ? "無此機型" : (!isPowerValid ? "電源不符" : (isMinUnitsViolated ? `少於 ${minAllowedUnits} 台連線下限` : (isMaxUnitsExceeded ? `超過 ${maxAllowedUnits} 台連線上限` : (isModelDisallowed ? "包含大級數機型" : (isExceedCapacity ? "超過室外機連接能力上限" : "型號錯誤")))))}
+                                            >
+                                              ⚠️ 型號錯誤
+                                            </div>
+                                          )}
+                                        </td>
+
+                                        {hasMultipleOutdoorPowers && (
+                                          <td
+                                            rowSpan={gSpan}
+                                            style={{
+                                              ...styles.td,
+                                              verticalAlign: 'middle',
+                                              textAlign: 'center',
+                                              backgroundColor: gCard.color.bg
+                                            }}
+                                          >
+                                            <select
+                                              value={targetPower || '1φ, 220V, 60Hz'}
+                                              onChange={(e) => handleGroupPowerChange(gCard.id, e.target.value)}
+                                              style={{
+                                                backgroundColor: '#0f172a',
+                                                color: '#eab308',
+                                                border: '1px solid #eab308',
+                                                padding: '5px 8px',
+                                                borderRadius: '4px',
+                                                fontSize: '13px',
+                                                fontWeight: 'bold',
+                                                cursor: 'pointer'
+                                              }}
+                                              title="直接手動修改此組室外機電源規格"
+                                            >
+                                              <option value="1φ, 220V, 60Hz">1φ, 220V, 60Hz</option>
+                                              <option value="3φ, 3P, 220V, 60Hz">3φ, 3P, 220V, 60Hz</option>
+                                              <option value="3φ, 4P, 380V, 60Hz">3φ, 4P, 380V, 60Hz</option>
+                                            </select>
+                                          </td>
+                                        )}
+
+                                        <td
+                                          rowSpan={gSpan}
+                                          style={{
+                                            ...styles.td,
+                                            verticalAlign: 'middle',
+                                            textAlign: 'center',
+                                            color: '#34d399',
+                                            fontWeight: 'bold',
+                                            fontSize: '15px',
+                                            backgroundColor: gCard.color.bg
+                                          }}
+                                        >
+                                          {gCard.outdoor_count || 1} 台
+                                        </td>
+
+                                        <td
+                                          rowSpan={gSpan}
+                                          style={{
+                                            ...styles.td,
+                                            verticalAlign: 'middle',
+                                            textAlign: 'center',
+                                            color: isPowerValid ? '#a855f7' : '#64748b',
+                                            fontWeight: 'bold',
+                                            fontSize: '15px',
+                                            backgroundColor: gCard.color.bg
+                                          }}
+                                        >
+                                          {!isNoModel && isPowerValid && outdoorCapKw ? `${parseFloat(outdoorCapKw).toFixed(1)} kW` : '-'}
+                                          {isExceedCapacity && (
+                                            <div
+                                              style={{ color: '#ef4444', fontSize: '12px', fontWeight: 'bold', marginTop: '4px', lineHeight: '1.2' }}
+                                              title="室內機總冷房能力合計已超過室外機官方最大允許連接能力"
+                                            >
+                                              ⚠️ 超過外機連接能力上限
+                                            </div>
+                                          )}
+                                        </td>
+
+                                        {isVRV && (
+                                          <td
+                                            rowSpan={gSpan}
+                                            style={{
+                                              ...styles.td,
+                                              verticalAlign: 'middle',
+                                              textAlign: 'center',
+                                              color: isNoModel ? '#64748b' : (isPowerValid ? ratioColor : '#ef4444'),
+                                              fontWeight: 'bold',
+                                              fontSize: '15px',
+                                              backgroundColor: gCard.color.bg,
+                                              minWidth: '105px'
+                                            }}
+                                            title={isNoModel ? "無此機型" : (!isPowerValid ? `⚠️ 警示：電源不符` : `連結率 = (室內能力指數總和 ${sumIndoorIndex} / 室外能力指數 ${outdoorCapIndex}) * 100% = ${rawRatio.toFixed(1)}%`)}
+                                          >
+                                            {isNoModel ? '-' : (isPowerValid ? (isWarn ? `⚠️ ${connRatio}%` : `${connRatio}%`) : '❌ 電源不符')}
+                                          </td>
+                                        )}
+                                      </>
+                                    );
+                                  }
+
+                                  const singleUnitCount = row.unit_count || 1;
+                                  const singleCapKw = parseFloat(row.cap_kw || lookupModelCapKw(row.best_match_model)) || 0;
+                                  const isSASystem = (row.system_type || fastSystem) === 'SA';
+
+                                  // 🎯 SA 商用電源鎖定判斷：只有 140 級才可選 3 種電源；71/100/125 鎖定 1φ, 220V, 60Hz 灰底
+                                  const isSA140 = isSASystem && (
+                                    (row.best_match_model && row.best_match_model.includes('140')) ||
+                                    (row.outdoor_model && (row.outdoor_model.includes('140') || row.outdoor_model.startsWith('RZF140') || row.outdoor_model.startsWith('RZAC140')))
+                                  );
+                                  const isSAPowerLocked = isSASystem && !isSA140;
+                                  const effectiveRowPower = isSAPowerLocked ? '1φ, 220V, 60Hz' : (row.power_supply || (isSASystem ? '1φ, 220V, 60Hz' : targetPower));
+                                  const effectiveOutdoorType = row.outdoor_type || (isSASystem ? '側吹單風扇' : (row.system_type === 'VRV' ? fastOutdoorType : '側吹單風扇'));
+
+                                  const isSAPendingSpecs = isSASystem && (!(row.best_match_model || row.unit_type) || !hasActiveSeries);
+
+                                  const autoOutdoor = (hasActiveSys && hasActiveSeries && row.best_match_model)
+                                    ? autoMatchOutdoorModelForRow(row.system_type || fastSystem, row.series || fastSeries, singleCapKw, effectiveOutdoorType, effectiveRowPower, 1, row.best_match_model)
+                                    : '';
+                                  const isIndoorSelectionComplete = hasActiveSeries && Boolean(row.best_match_model);
+
+                                  // 🎯 檢測 RA 1對1 是否存在型號不符 (例如 FTHF 室內機卻殘留 RXM 室外機)
+                                  const isRAMismatched = ((row.system_type || fastSystem) === 'RA') && row.outdoor_model && row.best_match_model && (
+                                    (row.best_match_model.startsWith('FTHF') && !row.outdoor_model.startsWith('RHF')) ||
+                                    (row.best_match_model.startsWith('FTXM') && !row.outdoor_model.startsWith('RXM')) ||
+                                    (row.best_match_model.startsWith('FTXV') && !row.outdoor_model.startsWith('RXV') && !row.outdoor_model.startsWith('RXM')) ||
+                                    (row.best_match_model.startsWith('FDXV') && !row.outdoor_model.startsWith('RXV'))
+                                  );
+                                  const selectedModelStr = (!hasActiveSys || !isIndoorSelectionComplete)
+                                    ? ''
+                                    : ((isRAMismatched || !row.outdoor_model) ? autoOutdoor : row.outdoor_model);
+
+                                  // 候選室外機列表：
+                                  let validCandidateList = [];
+                                  if (isSASystem) {
+                                    const saMatches = SA_MATCHED_PAIRS.filter(p => p.indoor.model === row.best_match_model || p.series === row.series);
+                                    if (saMatches.length > 0) {
+                                      validCandidateList = saMatches.map(p => ({ model: p.outdoor.model, cap_kw: p.outdoor.cap_kw, power_supply: p.outdoor.power_supply }));
+                                    } else {
+                                      validCandidateList = OUTDOOR_UNITS_DB.filter(m => m.system === 'SA');
+                                    }
+                                  } else if ((row.system_type || fastSystem) === 'RA') {
+                                    validCandidateList = getOutdoorModelsForSystem('RA', row.series || fastSeries, effectiveOutdoorType, effectiveRowPower, row.best_match_model);
+                                  } else {
+                                    validCandidateList = getOutdoorModelsForSystem(row.system_type || fastSystem, row.series || fastSeries, effectiveOutdoorType, effectiveRowPower);
+                                  }
+
+                                  // 確保當前精確配對型號一定存在於選單候選中
+                                  if (selectedModelStr && !validCandidateList.some(m => m.model === selectedModelStr)) {
+                                    const obj = OUTDOOR_UNITS_DB.find(m => m.model === selectedModelStr);
+                                    if (obj) {
+                                      validCandidateList = [obj, ...validCandidateList];
+                                    }
+                                  }
+
+                                  const isNoModel = (!hasActiveSys || !isIndoorSelectionComplete) ? false : (!selectedModelStr || selectedModelStr === '無此機型' || validCandidateList.length === 0);
+                                  const isPowerValid = (!hasActiveSys || isSAPendingSpecs) ? true : (isNoModel ? true : isValidOutdoorPower(selectedModelStr, effectiveRowPower));
+                                  const matchedOutdoorObj = OUTDOOR_UNITS_DB.find(m => m.model === selectedModelStr);
+                                  const saPair = isSASystem ? (getSaPairByOutdoorModel(selectedModelStr) || getSaPairByIndoorModel(row.best_match_model)) : null;
+                                  const outdoorCapKw = (!isNoModel && isPowerValid) ? (matchedOutdoorObj ? matchedOutdoorObj.cap_kw : (saPair?.outdoor?.cap_kw || 0)) : 0;
+                                  const outdoorCapIndex = (!isNoModel && isPowerValid) ? (matchedOutdoorObj?.cap_index || (saPair?.outdoor?.cap_kw ? saPair.outdoor.cap_kw * 10 : 223.0)) : 0;
+
+                                  const getModelMinUnitsSingle = (mName) => {
+                                    if (!mName) return 1;
+                                    if (mName && (mName.startsWith('2MXM') || mName.startsWith('2MXP') || mName.startsWith('3MXM') || mName.startsWith('4MXM'))) {
+                                      return 2;
+                                    }
+                                    return 1;
+                                  };
+                                  const singleIndoorKw = singleCapKw * singleUnitCount;
+                                  const totalOutdoorKw = outdoorCapKw * singleUnitCount;
+                                  const indoorDemandKw = row.cooling_load_kw || ((row.total_cooling_demand || (row.area_ping * (row.calc_basis || 500))) / 860.0) || 0;
+                                  const isExceed15Percent = (!hasActiveSys || isNoModel || !isPowerValid || totalOutdoorKw === 0 || isSAPendingSpecs)
+                                    ? false
+                                    : (indoorDemandKw > totalOutdoorKw * 1.15);
+                                  const isBelow15Percent = (!hasActiveSys || isNoModel || !isPowerValid || totalOutdoorKw === 0 || isSAPendingSpecs)
+                                    ? false
+                                    : (indoorDemandKw < totalOutdoorKw * 0.85);
+                                  const isSingleMinViolated = (!hasActiveSys || isSAPendingSpecs) ? false : (!isNoModel && singleUnitCount < getModelMinUnitsSingle(selectedModelStr));
+                                  const isSingleSelectionError = (!hasActiveSys || !isIndoorSelectionComplete || isSAPendingSpecs) ? false : (isNoModel || !isPowerValid || isSingleMinViolated);
+
+                                  const singleIndoorIdx = lookupIndoorCapIndex(row.best_match_model);
+                                  const totalIndoorIdx = singleIndoorIdx * singleUnitCount;
+                                  const rawRatio = (!isNoModel && isPowerValid && outdoorCapIndex > 0) ? (totalIndoorIdx / outdoorCapIndex) * 100.0 : 0;
+                                  const connRatio = Math.round(rawRatio);
+                                  const isWarn = connRatio < 100 || connRatio > 120;
+                                  const ratioColor = connRatio < 100 ? '#ef4444' : (connRatio > 120 ? '#f97316' : (connRatio <= 110 ? '#34d399' : '#f59e0b'));
+
+                                  // 🎯 在還沒進入第四步室外機選用之前 (currentStep < 4)，室外機欄位皆先隱藏
+                                  if (currentStep < 4) {
+                                    return null;
+                                  }
+
+                                  return (
+                                    <>
+                                      <td style={{ ...styles.td, backgroundColor: isSingleSelectionError ? '#450a0a' : undefined }}>
+                                        <select
+                                          value={!hasActiveSys ? '' : (isNoModel ? '無此機型' : (!isPowerValid ? '' : (isSingleMinViolated ? '選型錯誤' : selectedModelStr)))}
+                                          onChange={(e) => handleCellChange(index, 'outdoor_model', e.target.value)}
+                                          style={{
+                                            backgroundColor: isSingleSelectionError ? '#450a0a' : '#0f172a',
+                                            color: isSingleSelectionError ? '#ef4444' : '#38bdf8',
+                                            border: isSingleSelectionError ? '2px solid #ef4444' : '1px solid #334155',
+                                            padding: '5px 10px',
+                                            borderRadius: '4px',
+                                            fontSize: '15px',
+                                            fontWeight: 'bold',
+                                            cursor: 'pointer'
+                                          }}
+                                          title={!isPowerValid ? `⚠️ 電源不符！室外機 [${selectedModelStr}] 不支援 [${targetPower}] 電源` : (isSingleMinViolated ? `⚠️ 選型錯誤：Multi 多聯室外機 [${selectedModelStr}] 最少必須連接 2 台室內機！單台室內機不可選用 Multi 室外機。` : "")}
+                                        >
+                                          <option value="">--請選擇型號--</option>
+                                          {!isPowerValid && <option value="">⚠️ 電源不符</option>}
+                                          {isSingleMinViolated && <option value="選型錯誤">⚠️ 選型錯誤 ({selectedModelStr})</option>}
+                                          {validCandidateList.map((m, mIdx) => (
+                                            <option key={mIdx} value={m.model}>{m.model}</option>
+                                          ))}
+                                        </select>
+
+                                        {isSingleSelectionError && (
+                                          <div
+                                            style={{
+                                              color: '#ef4444',
+                                              fontSize: '12.5px',
+                                              fontWeight: 'bold',
+                                              marginTop: '6px',
+                                              lineHeight: '1.3',
+                                              backgroundColor: 'rgba(239, 68, 68, 0.18)',
+                                              padding: '4px 6px',
+                                              borderRadius: '4px',
+                                              border: '1px solid #ef4444'
+                                            }}
+                                            title={isNoModel ? "無此機型" : (!isPowerValid ? "電源不符" : (isSingleMinViolated ? "少於 2 台連線下限" : (isExceed15Percent ? "超過外機能力 15%" : (isBelow15Percent ? "低於外機能力 15%" : "型號錯誤"))))}
+                                          >
+                                            ⚠️ 型號錯誤
+                                          </div>
+                                        )}
+                                      </td>
+
+                                      {hasMultipleOutdoorPowers && (
+                                        <td style={{ ...styles.td, textAlign: 'center', backgroundColor: isSingleSelectionError ? '#450a0a' : undefined }}>
+                                          <select
+                                            value={effectiveRowPower || '1φ, 220V, 60Hz'}
+                                            onChange={(e) => handleCellChange(index, 'power_supply', e.target.value)}
+                                            disabled={isSAPowerLocked}
+                                            style={{
+                                              backgroundColor: isSAPowerLocked ? '#334155' : '#0f172a',
+                                              color: isSAPowerLocked ? '#94a3b8' : '#eab308',
+                                              border: isSAPowerLocked ? '1px solid #475569' : '1px solid #eab308',
+                                              padding: '5px 8px',
+                                              borderRadius: '4px',
+                                              fontSize: '13px',
+                                              fontWeight: 'bold',
+                                              cursor: isSAPowerLocked ? 'not-allowed' : 'pointer'
+                                            }}
+                                            title={isSAPowerLocked ? "SA 商用機型固定為 1φ, 220V, 60Hz" : "直接手動修改此機室外機電源規格"}
+                                          >
+                                            <option value="1φ, 220V, 60Hz">1φ, 220V, 60Hz</option>
+                                            <option value="3φ, 3P, 220V, 60Hz">3φ, 3P, 220V, 60Hz</option>
+                                            <option value="3φ, 4P, 380V, 60Hz">3φ, 4P, 380V, 60Hz</option>
+                                          </select>
+                                        </td>
+                                      )}
+
+                                      <td style={{ ...styles.td, textAlign: 'center', color: '#34d399', fontWeight: 'bold', fontSize: '15px', backgroundColor: isSingleSelectionError ? '#450a0a' : undefined }}>
+                                        {hasActiveSys && selectedModelStr ? `${singleUnitCount} 台` : '-'}
+                                      </td>
+
+                                      <td style={{ ...styles.td, textAlign: 'center', color: isSingleSelectionError ? '#ef4444' : (isPowerValid ? '#a855f7' : '#64748b'), fontWeight: 'bold', fontSize: '15px', backgroundColor: isSingleSelectionError ? '#450a0a' : undefined }}>
+                                        {isPowerValid && outdoorCapKw ? `${(parseFloat(outdoorCapKw) * singleUnitCount).toFixed(1)} kW` : '-'}
+                                        {isExceed15Percent && (
+                                          <div
+                                            style={{
+                                              color: '#ef4444',
+                                              fontSize: '12px',
+                                              fontWeight: 'bold',
+                                              marginTop: '4px',
+                                              lineHeight: '1.2',
+                                              backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                                              padding: '2px 4px',
+                                              borderRadius: '3px',
+                                              border: '1px solid rgba(239, 68, 68, 0.4)'
+                                            }}
+                                            title="室內冷房總需求大於室外機能力 15% (建議放大外機容量)"
+                                          >
+                                            ⚠️ 超過外機能力15%
+                                          </div>
+                                        )}
+                                        {isBelow15Percent && (
+                                          <div
+                                            style={{
+                                              color: '#f59e0b',
+                                              fontSize: '12px',
+                                              fontWeight: 'bold',
+                                              marginTop: '4px',
+                                              lineHeight: '1.2',
+                                              backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                                              padding: '2px 4px',
+                                              borderRadius: '3px',
+                                              border: '1px solid rgba(245, 158, 11, 0.4)'
+                                            }}
+                                            title="室內冷房總需求低於室外機能力 15% (外機容量較寬裕)"
+                                          >
+                                            ⚠️ 低於外機能力15%
+                                          </div>
+                                        )}
+                                      </td>
+                                    </>
+                                  );
+                                })()}
+                              </tr>
+                            );
+                          });
+                        })()
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* 📱 手機專屬空間卡片列表 (Card View - 徹底解決橫向寬表格左右拖曳過長之痛點) */}
+                <div className="mobile-room-cards-container">
+                  {rows.length === 0 ? (
+                    <div style={{
+                      backgroundColor: '#0f172a',
+                      border: '1px dashed #334155',
+                      borderRadius: '12px',
+                      padding: '24px 16px',
+                      textAlign: 'center',
+                      color: '#94a3b8'
+                    }}>
+                      <div style={{ fontSize: '32px', marginBottom: '8px' }}>📋</div>
+                      <div style={{ fontWeight: 'bold', fontSize: '15px', color: '#f8fafc', marginBottom: '4px' }}>尚無空間資料</div>
+                      <div style={{ fontSize: '12px' }}>請在上方匯入圖面並點選「🚀 執行圖面自動解析」或自行劃定空間</div>
+                    </div>
+                  ) : (
+                    rows.map((row, idx) => {
+                      const isSelected = row.selected;
+                      const kwVal = row.cap_kw || lookupModelCapKw(row.best_match_model) || 0;
+                      const gCard = outdoorGroups.find(g => g.id === row.outdoorGroupId);
+
+                      return (
+                        <div
+                          key={idx}
+                          className="mobile-room-card"
+                          style={{
+                            backgroundColor: '#0f172a',
+                            border: isSelected ? '1.5px solid #38bdf8' : '1px solid #1e293b',
+                            borderLeft: gCard?.color?.border ? `5px solid ${gCard.color.border}` : (isSelected ? '5px solid #38bdf8' : '5px solid #334155'),
+                            borderRadius: '12px',
+                            padding: '12px 14px',
+                            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px'
+                          }}
+                        >
+                          {/* 卡片標題：選取框 + 房間名稱 + 坪數 + 拆分/合併按鈕 */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={(e) => handleCellChange(idx, 'selected', e.target.checked)}
+                                style={{ width: '18px', height: '18px', accentColor: '#0284c7', cursor: 'pointer' }}
+                              />
+                              <span style={{ fontSize: '16px', fontWeight: 'bold', color: row.splitGroupId ? '#38bdf8' : '#ffffff' }}>
+                                {row.space_name || `空間 ${idx + 1}`}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              {(() => {
+                                if (row.splitGroupId) {
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleMergeSplitSpaces(row.splitGroupId)}
+                                      style={{
+                                        backgroundColor: '#065f46',
+                                        color: '#a7f3d0',
+                                        border: '1px solid #10b981',
+                                        padding: '2px 6px',
+                                        borderRadius: '4px',
+                                        fontSize: '11px',
+                                        cursor: 'pointer',
+                                        fontWeight: 'bold'
+                                      }}
+                                    >
+                                      🔗 合併
+                                    </button>
+                                  );
+                                }
+                                if ((row.area_m2 >= 30) || (row.space_name && (row.space_name.includes('客餐廳') || row.space_name.includes('開放')))) {
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSplitSpace(idx)}
+                                      style={{
+                                        backgroundColor: '#b45309',
+                                        color: '#fef3c7',
+                                        border: '1px solid #f59e0b',
+                                        padding: '2px 6px',
+                                        borderRadius: '4px',
+                                        fontSize: '11px',
+                                        cursor: 'pointer',
+                                        fontWeight: 'bold'
+                                      }}
+                                    >
+                                      ✂️ 拆分2台
+                                    </button>
+                                  );
+                                }
+                                return null;
+                              })()}
+                              <span style={{
+                                backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                                color: '#38bdf8',
+                                padding: '2px 8px',
+                                borderRadius: '6px',
+                                fontSize: '12.5px',
+                                fontWeight: 'bold',
+                                border: '1px solid rgba(56, 189, 248, 0.3)'
+                              }}>
+                                {row.area_ping} 坪
+                              </span>
+                              <span style={{ color: '#64748b', fontSize: '11px' }}>
+                                ({row.area_m2} ㎡)
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* 拆分空間專屬：雙機合計能力檢核 Badge */}
+                          {row.splitGroupId && (() => {
+                            const check = getSplitGroupCapCheck(row.splitGroupId);
+                            if (!check) return null;
+                            return (
+                              <div style={{
+                                backgroundColor: check.isSatisfied ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.2)',
+                                color: check.isSatisfied ? '#34d399' : '#f87171',
+                                border: `1px solid ${check.isSatisfied ? '#10b981' : '#ef4444'}`,
+                                borderRadius: '6px',
+                                padding: '4px 8px',
+                                fontSize: '11.5px',
+                                fontWeight: 'bold',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between'
+                              }}>
+                                <span>{check.isSatisfied ? '✅ 雙機能力合計符合標準' : '⚠️ 雙機能力合計不足'}</span>
+                                <span>{check.totalCap} kW ≥ 總負荷 {check.parentDemandKw} kW</span>
+                              </div>
+                            );
+                          })()}
+
+                          {/* 核心冷房與機型推薦摘要 */}
+                          <div style={{
+                            backgroundColor: '#1e293b',
+                            borderRadius: '8px',
+                            padding: '8px 10px',
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '6px',
+                            fontSize: '12.5px'
+                          }}>
+                            <div>
+                              <div style={{ color: '#94a3b8', fontSize: '11px' }}>
+                                {row.splitGroupId ? '平均負荷基準 / 需求' : '冷房總需求'}
+                              </div>
+                              <div style={{ color: '#f59e0b', fontWeight: 'bold' }}>
+                                {row.total_cooling_demand || Math.round((row.area_ping || 0) * (row.calc_basis || 500))} kcal/h
+                                {row.splitGroupId && (
+                                  <span style={{ fontSize: '10.5px', color: '#38bdf8', marginLeft: '4px' }}>
+                                    ({row.calc_basis} kcal/坪)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ color: '#94a3b8', fontSize: '11px' }}>推薦室內機 ({row.system_type || fastSystem})</div>
+                              <div style={{ color: '#34d399', fontWeight: 'bold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {row.best_match_model || '待配機'} × {row.unit_count || 1}台
+                              </div>
+                            </div>
+                            <div style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px dashed #334155', paddingTop: '4px', marginTop: '2px' }}>
+                              <span style={{ color: '#94a3b8', fontSize: '11.5px' }}>
+                                型式：<strong style={{ color: '#e2e8f0' }}>{row.unit_type || fastUnitType || '吊隱式'}</strong>
+                              </span>
+                              <span style={{ color: '#94a3b8', fontSize: '11.5px' }}>
+                                配對：<strong style={{ color: '#a855f7' }}>{row.outdoor_model ? row.outdoor_model : (gCard ? gCard.name : '系統自動匹配')}</strong>
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* 卡片底欄：快速微調坪數 + 編輯抽屜按鈕 */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginTop: '2px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const newPing = Math.max(0.5, parseFloat(((row.area_ping || 1) - 0.5).toFixed(2)));
+                                  handleCellChange(idx, 'area_ping', newPing);
+                                  handleCellChange(idx, 'area_m2', parseFloat((newPing / 0.3025).toFixed(2)));
+                                }}
+                                style={{
+                                  backgroundColor: '#334155',
+                                  color: '#e2e8f0',
+                                  border: '1px solid #475569',
+                                  borderRadius: '4px',
+                                  padding: '4px 8px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 'bold',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                -0.5坪
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const newPing = parseFloat(((row.area_ping || 1) + 0.5).toFixed(2));
+                                  handleCellChange(idx, 'area_ping', newPing);
+                                  handleCellChange(idx, 'area_m2', parseFloat((newPing / 0.3025).toFixed(2)));
+                                }}
+                                style={{
+                                  backgroundColor: '#334155',
+                                  color: '#e2e8f0',
+                                  border: '1px solid #475569',
+                                  borderRadius: '4px',
+                                  padding: '4px 8px',
+                                  fontSize: '11.5px',
+                                  fontWeight: 'bold',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                +0.5坪
+                              </button>
+                            </div>
+
                             <button
-                              key={mod.key}
+                              type="button"
+                              onClick={() => setMobileDrawerRowIndex(idx)}
+                              style={{
+                                backgroundColor: '#0284c7',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                padding: '6px 14px',
+                                fontSize: '12.5px',
+                                fontWeight: 'bold',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                boxShadow: '0 2px 6px rgba(2, 132, 199, 0.4)'
+                              }}
+                            >
+                              ⚙️ 詳細選機
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* 📱 手機端底部抽屜 (Bottom Sheet) 編輯空間詳情 */}
+                {mobileDrawerRowIndex !== null && rows[mobileDrawerRowIndex] && (() => {
+                  const activeRow = rows[mobileDrawerRowIndex];
+                  const activeIdx = mobileDrawerRowIndex;
+                  const sysCascade = (DYNAMIC_EQUIPMENT_CASCADE && DYNAMIC_EQUIPMENT_CASCADE[activeRow.system_type || fastSystem]) || [];
+                  const curSeries = activeRow.series || fastSeries;
+                  const serObj = sysCascade.find(s => s.series === curSeries);
+                  const validTypes = serObj?.types || ['壁掛式', '吊隱式'];
+
+                  return (
+                    <div
+                      className="mobile-bottom-sheet-backdrop"
+                      onClick={() => setMobileDrawerRowIndex(null)}
+                    >
+                      <div
+                        className="mobile-bottom-sheet"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {/* 拖曳手柄條 */}
+                        <div style={{ width: '40px', height: '4px', backgroundColor: '#475569', borderRadius: '2px', margin: '0 auto 12px' }} />
+
+                        {/* 標題行 */}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontSize: '18px', fontWeight: 'bold', color: '#38bdf8' }}>
+                              ⚙️ 編輯空間：{activeRow.space_name}
+                            </span>
+                            <span style={{ fontSize: '12px', color: '#94a3b8' }}>
+                              (第 {activeIdx + 1} / {rows.length} 間)
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setMobileDrawerRowIndex(null)}
+                            style={{
+                              backgroundColor: '#1e293b',
+                              color: '#94a3b8',
+                              border: 'none',
+                              borderRadius: '50%',
+                              width: '28px',
+                              height: '28px',
+                              fontSize: '15px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                          {/* 項目 1：空間名稱與坪數 */}
+                          <div style={{ backgroundColor: '#1e293b', padding: '12px', borderRadius: '10px' }}>
+                            <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '8px' }}>
+                              🏷️ 空間名稱與坪數
+                            </div>
+                            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '8px' }}>
+                              <input
+                                type="text"
+                                value={activeRow.space_name || ''}
+                                onChange={(e) => handleCellChange(activeIdx, 'space_name', e.target.value)}
+                                placeholder="空間名稱"
+                                style={{
+                                  flex: 1,
+                                  backgroundColor: '#0f172a',
+                                  border: '1.5px solid #38bdf8',
+                                  color: '#ffffff',
+                                  padding: '8px 12px',
+                                  borderRadius: '6px',
+                                  fontSize: '14px',
+                                  fontWeight: 'bold'
+                                }}
+                              />
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  value={activeRow.area_ping || ''}
+                                  onChange={(e) => {
+                                    const val = parseFloat(e.target.value) || 0;
+                                    handleCellChange(activeIdx, 'area_ping', val);
+                                    handleCellChange(activeIdx, 'area_m2', parseFloat((val / 0.3025).toFixed(2)));
+                                  }}
+                                  style={{
+                                    width: '75px',
+                                    backgroundColor: '#0f172a',
+                                    border: '1px solid #475569',
+                                    color: '#34d399',
+                                    padding: '8px 6px',
+                                    borderRadius: '6px',
+                                    fontSize: '14px',
+                                    fontWeight: 'bold',
+                                    textAlign: 'center'
+                                  }}
+                                />
+                                <span style={{ fontSize: '13px', color: '#94a3b8' }}>坪</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* 項目 2：冷房負荷與熱源偏置 */}
+                          <div style={{ backgroundColor: '#1e293b', padding: '12px', borderRadius: '10px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                              <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1' }}>
+                                🔥 冷房負荷基準 (kcal/h/坪)
+                              </span>
+                              <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#f59e0b' }}>
+                                總計：{activeRow.total_cooling_demand} kcal/h
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+                              {[450, 500, 550, 600].map(k => (
+                                <button
+                                  key={k}
+                                  type="button"
+                                  onClick={() => handleCellChange(activeIdx, 'calc_basis', k)}
+                                  style={{
+                                    flex: 1,
+                                    padding: '6px 0',
+                                    borderRadius: '6px',
+                                    fontSize: '13px',
+                                    fontWeight: 'bold',
+                                    border: activeRow.calc_basis === k ? '1.5px solid #f59e0b' : '1px solid #334155',
+                                    backgroundColor: activeRow.calc_basis === k ? 'rgba(245, 158, 11, 0.2)' : '#0f172a',
+                                    color: activeRow.calc_basis === k ? '#f59e0b' : '#94a3b8',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  {k}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>環境加成偏置：</div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                              {[
+                                { key: '全內周', label: '全內周 (-10%)' },
+                                { key: '1面牆', label: '1面牆 (-5%)' },
+                                { key: '西曬', label: '西曬 (+6%)' },
+                                { key: '挑高', label: '挑高 (+4%)' },
+                                { key: '頂曬', label: '頂曬 (+5%)' }
+                              ].map(mod => {
+                                const isChecked = !!(activeRow.modifiers && (
+                                  activeRow.modifiers[mod.key] ||
+                                  (mod.key === '1面牆' && (activeRow.modifiers['1面牆'] || activeRow.modifiers['一面牆'] || activeRow.modifiers['二面牆']))
+                                ));
+                                return (
+                                  <button
+                                    key={mod.key}
+                                    type="button"
+                                    onClick={() => {
+                                      const nextVal = !isChecked;
+                                      handleCellChange(activeIdx, 'modifiers', nextVal, mod.key);
+                                      if (mod.key === '1面牆') {
+                                        handleCellChange(activeIdx, 'modifiers', nextVal, '二面牆');
+                                      }
+                                    }}
+                                    style={{
+                                      padding: '6px 10px',
+                                      borderRadius: '6px',
+                                      fontSize: '12px',
+                                      fontWeight: isChecked ? 'bold' : 'normal',
+                                      border: isChecked ? '1.5px solid #38bdf8' : '1px solid #334155',
+                                      backgroundColor: isChecked ? 'rgba(56, 189, 248, 0.2)' : '#0f172a',
+                                      color: isChecked ? '#38bdf8' : '#94a3b8',
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    {isChecked ? '✓ ' : ''}{mod.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* 項目 3：室內機選用 */}
+                          <div style={{ backgroundColor: '#1e293b', padding: '12px', borderRadius: '10px' }}>
+                            <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '8px' }}>
+                              ❄️ 室內機規格與型式
+                            </div>
+
+                            {/* 系統別 */}
+                            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                              {['VRV', 'RA', 'SA'].map(sys => (
+                                <button
+                                  key={sys}
+                                  type="button"
+                                  onClick={() => handleCellChange(activeIdx, 'system_type', sys)}
+                                  style={{
+                                    flex: 1,
+                                    padding: '8px 0',
+                                    borderRadius: '6px',
+                                    fontSize: '13px',
+                                    fontWeight: 'bold',
+                                    border: (activeRow.system_type || fastSystem) === sys ? '2px solid #10b981' : '1px solid #334155',
+                                    backgroundColor: (activeRow.system_type || fastSystem) === sys ? 'rgba(16, 185, 129, 0.2)' : '#0f172a',
+                                    color: (activeRow.system_type || fastSystem) === sys ? '#34d399' : '#94a3b8',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  {sys}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* 型式 */}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+                              {validTypes.map(t => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => handleCellChange(activeIdx, 'unit_type', t)}
+                                  style={{
+                                    padding: '6px 12px',
+                                    borderRadius: '6px',
+                                    fontSize: '12.5px',
+                                    fontWeight: (activeRow.unit_type || fastUnitType) === t ? 'bold' : 'normal',
+                                    border: (activeRow.unit_type || fastUnitType) === t ? '1.5px solid #38bdf8' : '1px solid #334155',
+                                    backgroundColor: (activeRow.unit_type || fastUnitType) === t ? 'rgba(56, 189, 248, 0.2)' : '#0f172a',
+                                    color: (activeRow.unit_type || fastUnitType) === t ? '#38bdf8' : '#94a3b8',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  {t}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* 當前推薦型號與台數 */}
+                            <div style={{
+                              backgroundColor: '#0f172a',
+                              border: '1px solid #334155',
+                              borderRadius: '8px',
+                              padding: '10px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between'
+                            }}>
+                              <div>
+                                <div style={{ fontSize: '11px', color: '#94a3b8' }}>推薦室內機型號</div>
+                                <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#34d399' }}>
+                                  {activeRow.best_match_model || '尚未選定'}
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: '#38bdf8' }}>
+                                  冷房能力：{activeRow.cap_kw} kW
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const curQ = parseInt(activeRow.unit_count) || 1;
+                                    if (curQ > 1) handleCellChange(activeIdx, 'unit_count', curQ - 1);
+                                  }}
+                                  style={{
+                                    width: '32px',
+                                    height: '32px',
+                                    backgroundColor: '#1e293b',
+                                    color: '#fff',
+                                    border: '1px solid #475569',
+                                    borderRadius: '6px',
+                                    fontSize: '16px',
+                                    fontWeight: 'bold',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  -
+                                </button>
+                                <span style={{ fontSize: '15px', fontWeight: 'bold', color: '#ffffff', minWidth: '24px', textAlign: 'center' }}>
+                                  {activeRow.unit_count || 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const curQ = parseInt(activeRow.unit_count) || 1;
+                                    handleCellChange(activeIdx, 'unit_count', curQ + 1);
+                                  }}
+                                  style={{
+                                    width: '32px',
+                                    height: '32px',
+                                    backgroundColor: '#1e293b',
+                                    color: '#fff',
+                                    border: '1px solid #475569',
+                                    borderRadius: '6px',
+                                    fontSize: '16px',
+                                    fontWeight: 'bold',
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* 底部操作按鈕：刪除與完成 */}
+                          <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                            <button
                               type="button"
                               onClick={() => {
-                                const nextVal = !isChecked;
-                                handleCellChange(activeIdx, 'modifiers', nextVal, mod.key);
-                                if (mod.key === '1面牆') {
-                                  handleCellChange(activeIdx, 'modifiers', nextVal, '二面牆');
-                                }
+                                handleDeleteSpaces([activeIdx]);
+                                setMobileDrawerRowIndex(null);
                               }}
                               style={{
-                                padding: '6px 10px',
-                                borderRadius: '6px',
-                                fontSize: '12px',
-                                fontWeight: isChecked ? 'bold' : 'normal',
-                                border: isChecked ? '1.5px solid #38bdf8' : '1px solid #334155',
-                                backgroundColor: isChecked ? 'rgba(56, 189, 248, 0.2)' : '#0f172a',
-                                color: isChecked ? '#38bdf8' : '#94a3b8',
+                                flex: 1,
+                                backgroundColor: '#450a0a',
+                                color: '#f87171',
+                                border: '1.5px solid #ef4444',
+                                padding: '12px',
+                                borderRadius: '8px',
+                                fontWeight: 'bold',
+                                fontSize: '14px',
                                 cursor: 'pointer'
                               }}
                             >
-                              {isChecked ? '✓ ' : ''}{mod.label}
+                              🗑️ 刪除此空間
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => setMobileDrawerRowIndex(null)}
+                              style={{
+                                flex: 2,
+                                backgroundColor: '#059669',
+                                color: '#ffffff',
+                                border: 'none',
+                                padding: '12px',
+                                borderRadius: '8px',
+                                fontWeight: 'bold',
+                                fontSize: '15px',
+                                cursor: 'pointer',
+                                boxShadow: '0 4px 12px rgba(5, 150, 105, 0.4)'
+                              }}
+                            >
+                              ✅ 完成設定
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* 🎯 第五步：集中控制器與伶俐智能管理選配清單 (支援同時勾選時左右雙欄並列展示於同一畫面) */}
+                {currentStep === 5 && (() => {
+                  const showCentral = selectedControlModes.includes('集控') || fastControlMode.includes('集控');
+                  const showLingli = selectedControlModes.includes('伶俐') || fastControlMode.includes('伶俐');
+                  if (!showCentral && !showLingli) return null;
+
+                  const isBoth = showCentral && showLingli;
+                  const d3Info = showCentral ? calculateD3NetStats(rows, selectedControllers) : null;
+                  const hasDCM = selectedControllers.includes('DCM601B51');
+
+                  const centralPanel = (
+                    <div style={{
+                      backgroundColor: '#0f172a',
+                      border: '1.5px solid #8b5cf6',
+                      borderRadius: '8px',
+                      padding: '8px 12px',
+                      boxShadow: '0 3px 12px rgba(139, 92, 246, 0.25)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '14px', fontWeight: 'bold', color: '#c084fc' }}>
+                            🎛️ 集中控制器選配清單 (Daikin 集中控制盤)
+                          </span>
+                          {!isBoth && (
+                            <span style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+                              • 規則：DCS303A61 為獨立專用不可共用；Modbus與BACnet擇一；iTM 可搭配最多 4 個 DCS301BA61
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
+                          <span style={{ color: '#38bdf8' }}>
+                            低階：<strong style={{ color: '#ffffff' }}>{selectedControllers.filter(m => CONTROLLER_CANDIDATES.find(c => c.model === m)?.tier === '低階').length} 種 ({selectedControllers.includes('DCS301BA61') ? dcs301Qty : 0} 台)</strong>
+                          </span>
+                          <span style={{ color: '#94a3b8' }}>|</span>
+                          <span style={{ color: '#facc15' }}>
+                            高階：<strong style={{ color: '#ffffff' }}>{selectedControllers.filter(m => CONTROLLER_CANDIDATES.find(c => c.model === m)?.tier === '高階').length} / 2</strong>
+                          </span>
+                          <span style={{ color: '#94a3b8' }}>|</span>
+                          <span style={{ color: '#34d399', backgroundColor: 'rgba(52, 211, 153, 0.15)', padding: '1px 6px', borderRadius: '4px', border: '1px solid rgba(52, 211, 153, 0.4)' }}>
+                            📡 D3-NET：<strong>{d3Info?.suggestedPorts || 1} Port</strong>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: isBoth ? 'repeat(auto-fill, minmax(200px, 1fr))' : 'repeat(auto-fill, minmax(240px, 1fr))',
+                        gap: '6px'
+                      }}>
+                        {CONTROLLER_CANDIDATES.map(ctrl => {
+                          const isSelected = selectedControllers.includes(ctrl.model);
+                          const isLowTier = ctrl.tier === '低階';
+                          const isAllRA = rows.length > 0 && rows.every(r => (r.system_type || '').toUpperCase() === 'RA');
+                          const isDCS302Disabled = (isAllRA && selectedControlModes.includes('伶俐') && ctrl.model === 'DCS302CA61');
+
+                          return (
+                            <div
+                              key={ctrl.model}
+                              onClick={() => {
+                                if (isDCS302Disabled) {
+                                  toast.warn('⚠️ 單獨家用(RA)系統搭配伶俐時，請選用 DCS301B61 (ON/OFF)，不可搭配 DCS302CA61！');
+                                  return;
+                                }
+                                handleToggleController(ctrl);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '7px 10px',
+                                borderRadius: '6px',
+                                backgroundColor: isDCS302Disabled ? '#1e293b' : (isSelected ? 'rgba(139, 92, 246, 0.28)' : '#1e293b'),
+                                border: isDCS302Disabled ? '1px dashed #64748b' : (isSelected ? '2px solid #a855f7' : '1px solid #334155'),
+                                cursor: isDCS302Disabled ? 'not-allowed' : 'pointer',
+                                opacity: isDCS302Disabled ? 0.45 : 1,
+                                transition: 'all 0.15s ease',
+                                boxShadow: (isSelected && !isDCS302Disabled) ? '0 0 10px rgba(168, 85, 247, 0.4)' : 'none',
+                                userSelect: 'none'
+                              }}
+                            >
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                                <div style={{ fontSize: '13px', fontWeight: 'bold', color: isDCS302Disabled ? '#94a3b8' : (isSelected ? '#ffffff' : '#f1f5f9'), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                  <span>{ctrl.model}</span>
+                                  {isDCS302Disabled && (
+                                    <span style={{ fontSize: '10px', padding: '1px 4px', borderRadius: '3px', backgroundColor: '#334155', color: '#f87171', border: '1px solid #64748b' }}>
+                                      🚫 RA不可搭配
+                                    </span>
+                                  )}
+                                </div>
+                                {/* 🎯 集中控制器中文名稱字體放大 1 倍 (由 12px 放大至 20px) */}
+                                <div style={{
+                                  fontSize: '20px',
+                                  fontWeight: 'bold',
+                                  color: isDCS302Disabled ? '#64748b' : (isSelected ? '#d8b4fe' : '#38bdf8'),
+                                  lineHeight: '1.25',
+                                  wordBreak: 'break-word'
+                                }}>
+                                  {ctrl.name}
+                                </div>
+                                {/* 🎯 DCS301BA61 選定方案標籤 (拆 2 顆 / 共用線控) */}
+                                {ctrl.model === 'DCS301BA61' && isSelected && (
+                                  <div style={{ marginTop: '4px' }}>
+                                    <span
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleController(ctrl, true);
+                                      }}
+                                      title="點擊更換 DCS301BA61 配置方案"
+                                      style={{
+                                        fontSize: '11px',
+                                        padding: '2px 8px',
+                                        borderRadius: '4px',
+                                        backgroundColor: (dcs301Option === 'split' || (dcs301Qty && dcs301Qty > 1)) ? 'rgba(168, 85, 247, 0.25)' : 'rgba(56, 189, 248, 0.25)',
+                                        color: (dcs301Option === 'split' || (dcs301Qty && dcs301Qty > 1)) ? '#c084fc' : '#38bdf8',
+                                        border: (dcs301Option === 'split' || (dcs301Qty && dcs301Qty > 1)) ? '1px solid #a855f7' : '1px solid #0284c7',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        fontWeight: 'bold',
+                                        transition: 'all 0.15s ease'
+                                      }}
+                                    >
+                                      <span>{(dcs301Option === 'split' || (dcs301Qty && dcs301Qty > 1)) ? `🟣 拆 ${dcs301Qty} 顆集中控制 (${dcs301Qty}台)` : '🔵 部分空間共用線控 (16台群組)'}</span>
+                                      <span style={{ fontSize: '10px', textDecoration: 'underline', opacity: 0.85 }}>[更換]</span>
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: '8px' }}>
+                                <span style={{
+                                  fontSize: '11px',
+                                  fontWeight: 'bold',
+                                  padding: '2px 6px',
+                                  borderRadius: '3px',
+                                  display: 'inline-block',
+                                  backgroundColor: isDCS302Disabled ? '#334155' : (isLowTier ? 'rgba(56, 189, 248, 0.2)' : (ctrl.tier === '高階' ? 'rgba(234, 179, 8, 0.2)' : 'rgba(148, 163, 184, 0.2)')),
+                                  color: isDCS302Disabled ? '#94a3b8' : (isLowTier ? '#38bdf8' : (ctrl.tier === '高階' ? '#facc15' : '#94a3b8')),
+                                  border: isDCS302Disabled ? '1px solid #64748b' : (isLowTier ? '1px solid #38bdf8' : (ctrl.tier === '高階' ? '1px solid #facc15' : '1px solid #475569'))
+                                }}>
+                                  {isDCS302Disabled ? '禁選' : (ctrl.note || ctrl.tier)}
+                                </span>
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
                     </div>
+                  );
 
-                    {/* 項目 3：室內機選用 */}
-                    <div style={{ backgroundColor: '#1e293b', padding: '12px', borderRadius: '10px' }}>
-                      <div style={{ fontSize: '13px', fontWeight: 'bold', color: '#cbd5e1', marginBottom: '8px' }}>
-                        ❄️ 室內機規格與型式
-                      </div>
-                      
-                      {/* 系統別 */}
-                      <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-                        {['VRV', 'RA', 'SA'].map(sys => (
-                          <button
-                            key={sys}
-                            type="button"
-                            onClick={() => handleCellChange(activeIdx, 'system_type', sys)}
-                            style={{
-                              flex: 1,
-                              padding: '8px 0',
-                              borderRadius: '6px',
-                              fontSize: '13px',
-                              fontWeight: 'bold',
-                              border: (activeRow.system_type || fastSystem) === sys ? '2px solid #10b981' : '1px solid #334155',
-                              backgroundColor: (activeRow.system_type || fastSystem) === sys ? 'rgba(16, 185, 129, 0.2)' : '#0f172a',
-                              color: (activeRow.system_type || fastSystem) === sys ? '#34d399' : '#94a3b8',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {sys}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* 型式 */}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
-                        {validTypes.map(t => (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => handleCellChange(activeIdx, 'unit_type', t)}
-                            style={{
-                              padding: '6px 12px',
-                              borderRadius: '6px',
-                              fontSize: '12.5px',
-                              fontWeight: (activeRow.unit_type || fastUnitType) === t ? 'bold' : 'normal',
-                              border: (activeRow.unit_type || fastUnitType) === t ? '1.5px solid #38bdf8' : '1px solid #334155',
-                              backgroundColor: (activeRow.unit_type || fastUnitType) === t ? 'rgba(56, 189, 248, 0.2)' : '#0f172a',
-                              color: (activeRow.unit_type || fastUnitType) === t ? '#38bdf8' : '#94a3b8',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {t}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* 當前推薦型號與台數 */}
-                      <div style={{
-                        backgroundColor: '#0f172a',
-                        border: '1px solid #334155',
-                        borderRadius: '8px',
-                        padding: '10px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between'
-                      }}>
-                        <div>
-                          <div style={{ fontSize: '11px', color: '#94a3b8' }}>推薦室內機型號</div>
-                          <div style={{ fontSize: '15px', fontWeight: 'bold', color: '#34d399' }}>
-                            {activeRow.best_match_model || '尚未選定'}
-                          </div>
-                          <div style={{ fontSize: '11.5px', color: '#38bdf8' }}>
-                            冷房能力：{activeRow.cap_kw} kW
-                          </div>
-                        </div>
-
+                  const lingliPanel = (
+                    <div style={{
+                      backgroundColor: '#0f172a',
+                      border: '1.5px solid #10b981',
+                      borderRadius: '8px',
+                      padding: '8px 12px',
+                      boxShadow: '0 3px 12px rgba(16, 185, 129, 0.25)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const curQ = parseInt(activeRow.unit_count) || 1;
-                              if (curQ > 1) handleCellChange(activeIdx, 'unit_count', curQ - 1);
-                            }}
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              backgroundColor: '#1e293b',
-                              color: '#fff',
-                              border: '1px solid #475569',
-                              borderRadius: '6px',
-                              fontSize: '16px',
-                              fontWeight: 'bold',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            -
-                          </button>
-                          <span style={{ fontSize: '15px', fontWeight: 'bold', color: '#ffffff', minWidth: '24px', textAlign: 'center' }}>
-                            {activeRow.unit_count || 1}
+                          <span style={{ fontSize: '14px', fontWeight: 'bold', color: '#34d399' }}>
+                            🌐 伶俐智能管理選配清單 (Daikin 伶俐智控雲端方案)
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const curQ = parseInt(activeRow.unit_count) || 1;
-                              handleCellChange(activeIdx, 'unit_count', curQ + 1);
-                            }}
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              backgroundColor: '#1e293b',
-                              color: '#fff',
-                              border: '1px solid #475569',
-                              borderRadius: '6px',
-                              fontSize: '16px',
-                              fontWeight: 'bold',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            +
-                          </button>
+                        </div>
+                        <div style={{ fontSize: '12px', color: '#34d399' }}>
+                          已選項目：<strong style={{ color: '#ffffff' }}>{selectedLingli.length} 項</strong>
                         </div>
                       </div>
-                    </div>
 
-                    {/* 底部操作按鈕：刪除與完成 */}
-                    <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleDeleteSpaces([activeIdx]);
-                          setMobileDrawerRowIndex(null);
-                        }}
-                        style={{
-                          flex: 1,
-                          backgroundColor: '#450a0a',
-                          color: '#f87171',
-                          border: '1.5px solid #ef4444',
-                          padding: '12px',
-                          borderRadius: '8px',
-                          fontWeight: 'bold',
-                          fontSize: '14px',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        🗑️ 刪除此空間
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMobileDrawerRowIndex(null)}
-                        style={{
-                          flex: 2,
-                          backgroundColor: '#059669',
-                          color: '#ffffff',
-                          border: 'none',
-                          padding: '12px',
-                          borderRadius: '8px',
-                          fontWeight: 'bold',
-                          fontSize: '15px',
-                          cursor: 'pointer',
-                          boxShadow: '0 4px 12px rgba(5, 150, 105, 0.4)'
-                        }}
-                      >
-                        ✅ 完成設定
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+                      <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: isBoth ? '1fr' : 'repeat(auto-fill, minmax(240px, 1fr))',
+                        gap: '6px'
+                      }}>
+                        {LINGLI_CANDIDATES.map(item => {
+                          const isSelected = selectedLingli.includes(item.model);
+                          const isDcpaDisabled = (item.model === 'DCPA01' && selectedControlModes.includes('APP'));
 
-          {/* 🎯 第五步：集中控制器與伶俐智能管理選配清單 (支援同時勾選時左右雙欄並列展示於同一畫面) */}
-          {currentStep === 5 && (() => {
-            const showCentral = selectedControlModes.includes('集控') || fastControlMode.includes('集控');
-            const showLingli = selectedControlModes.includes('伶俐') || fastControlMode.includes('伶俐');
-            if (!showCentral && !showLingli) return null;
+                          return (
+                            <div
+                              key={item.model}
+                              onClick={() => {
+                                if (isDcpaDisabled) {
+                                  toast.warn('💡 走 APP Wi-Fi 無線架構時，設備與伶俐主機透過同區網無線連線，無需外加 DCPA01 轉接器！');
+                                  return;
+                                }
+                                handleToggleLingli(item);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '8px 12px',
+                                borderRadius: '6px',
+                                backgroundColor: isDcpaDisabled ? '#1e293b' : (isSelected ? 'rgba(16, 185, 129, 0.25)' : '#1e293b'),
+                                border: isDcpaDisabled ? '1.5px dashed #64748b' : (isSelected ? '2px solid #10b981' : '1px solid #334155'),
+                                cursor: isDcpaDisabled ? 'not-allowed' : 'pointer',
+                                opacity: isDcpaDisabled ? 0.45 : 1,
+                                transition: 'all 0.15s ease',
+                                boxShadow: (isSelected && !isDcpaDisabled) ? '0 0 10px rgba(16, 185, 129, 0.4)' : 'none',
+                                userSelect: 'none'
+                              }}
+                            >
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                                {/* 🎯 伶俐型號名稱字體放大 0.5 倍 (由 13.5px 放大至 20px) */}
+                                <div style={{ fontSize: '20px', fontWeight: 'bold', color: isDcpaDisabled ? '#94a3b8' : (isSelected ? '#ffffff' : '#f1f5f9'), display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  <span>{item.model}</span>
+                                  {isDcpaDisabled && (
+                                    <span style={{ fontSize: '10.5px', padding: '1px 5px', borderRadius: '3px', backgroundColor: '#334155', color: '#f87171', border: '1px solid #64748b' }}>
+                                      🚫 Wi-Fi免用 (灰底鎖定)
+                                    </span>
+                                  )}
+                                </div>
+                                <div style={{ fontSize: '15px', fontWeight: 'bold', color: isDcpaDisabled ? '#64748b' : (isSelected ? '#6ee7b7' : '#a7f3d0') }}>
+                                  {item.name}
+                                </div>
+                                <div style={{ fontSize: '11px', color: isDcpaDisabled ? '#64748b' : '#94a3b8' }}>
+                                  {isDcpaDisabled ? '走 APP Wi-Fi 無線架構免用' : item.note}
+                                </div>
+                              </div>
 
-            const isBoth = showCentral && showLingli;
-            const d3Info = showCentral ? calculateD3NetStats(rows, selectedControllers) : null;
-            const hasDCM = selectedControllers.includes('DCM601B51');
-
-            const centralPanel = (
-              <div style={{
-                backgroundColor: '#0f172a',
-                border: '1.5px solid #8b5cf6',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                boxShadow: '0 3px 12px rgba(139, 92, 246, 0.25)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '14px', fontWeight: 'bold', color: '#c084fc' }}>
-                      🎛️ 集中控制器選配清單 (Daikin 集中控制盤)
-                    </span>
-                    {!isBoth && (
-                      <span style={{ fontSize: '11.5px', color: '#94a3b8' }}>
-                        • 規則：DCS303A61 為獨立專用不可共用；Modbus與BACnet擇一；iTM 可搭配最多 4 個 DCS301BA61
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-                    <span style={{ color: '#38bdf8' }}>
-                      低階：<strong style={{ color: '#ffffff' }}>{selectedControllers.filter(m => CONTROLLER_CANDIDATES.find(c => c.model === m)?.tier === '低階').length} 種 ({selectedControllers.includes('DCS301BA61') ? dcs301Qty : 0} 台)</strong>
-                    </span>
-                    <span style={{ color: '#94a3b8' }}>|</span>
-                    <span style={{ color: '#facc15' }}>
-                      高階：<strong style={{ color: '#ffffff' }}>{selectedControllers.filter(m => CONTROLLER_CANDIDATES.find(c => c.model === m)?.tier === '高階').length} / 2</strong>
-                    </span>
-                    <span style={{ color: '#94a3b8' }}>|</span>
-                    <span style={{ color: '#34d399', backgroundColor: 'rgba(52, 211, 153, 0.15)', padding: '1px 6px', borderRadius: '4px', border: '1px solid rgba(52, 211, 153, 0.4)' }}>
-                      📡 D3-NET：<strong>{d3Info?.suggestedPorts || 1} Port</strong>
-                    </span>
-                  </div>
-                </div>
-
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: isBoth ? 'repeat(auto-fill, minmax(200px, 1fr))' : 'repeat(auto-fill, minmax(240px, 1fr))',
-                  gap: '6px'
-                }}>
-                  {CONTROLLER_CANDIDATES.map(ctrl => {
-                    const isSelected = selectedControllers.includes(ctrl.model);
-                    const isLowTier = ctrl.tier === '低階';
-                    const isAllRA = rows.length > 0 && rows.every(r => (r.system_type || '').toUpperCase() === 'RA');
-                    const isDCS302Disabled = (isAllRA && selectedControlModes.includes('伶俐') && ctrl.model === 'DCS302CA61');
-
-                    return (
-                      <div
-                        key={ctrl.model}
-                        onClick={() => {
-                          if (isDCS302Disabled) {
-                            toast.warn('⚠️ 單獨家用(RA)系統搭配伶俐時，請選用 DCS301B61 (ON/OFF)，不可搭配 DCS302CA61！');
-                            return;
-                          }
-                          handleToggleController(ctrl);
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '7px 10px',
-                          borderRadius: '6px',
-                          backgroundColor: isDCS302Disabled ? '#1e293b' : (isSelected ? 'rgba(139, 92, 246, 0.28)' : '#1e293b'),
-                          border: isDCS302Disabled ? '1px dashed #64748b' : (isSelected ? '2px solid #a855f7' : '1px solid #334155'),
-                          cursor: isDCS302Disabled ? 'not-allowed' : 'pointer',
-                          opacity: isDCS302Disabled ? 0.45 : 1,
-                          transition: 'all 0.15s ease',
-                          boxShadow: (isSelected && !isDCS302Disabled) ? '0 0 10px rgba(168, 85, 247, 0.4)' : 'none',
-                          userSelect: 'none'
-                        }}
-                      >
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                          <div style={{ fontSize: '13px', fontWeight: 'bold', color: isDCS302Disabled ? '#94a3b8' : (isSelected ? '#ffffff' : '#f1f5f9'), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <span>{ctrl.model}</span>
-                            {isDCS302Disabled && (
-                              <span style={{ fontSize: '10px', padding: '1px 4px', borderRadius: '3px', backgroundColor: '#334155', color: '#f87171', border: '1px solid #64748b' }}>
-                                🚫 RA不可搭配
-                              </span>
-                            )}
-                          </div>
-                          {/* 🎯 集中控制器中文名稱字體放大 1 倍 (由 12px 放大至 20px) */}
-                          <div style={{
-                            fontSize: '20px',
-                            fontWeight: 'bold',
-                            color: isDCS302Disabled ? '#64748b' : (isSelected ? '#d8b4fe' : '#38bdf8'),
-                            lineHeight: '1.25',
-                            wordBreak: 'break-word'
-                          }}>
-                            {ctrl.name}
-                          </div>
-                          {/* 🎯 DCS301BA61 選定方案標籤 (拆 2 顆 / 共用線控) */}
-                          {ctrl.model === 'DCS301BA61' && isSelected && (
-                            <div style={{ marginTop: '4px' }}>
-                              <span
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleController(ctrl, true);
-                                }}
-                                title="點擊更換 DCS301BA61 配置方案"
-                                style={{
+                              <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: '8px' }}>
+                                <span style={{
                                   fontSize: '11px',
-                                  padding: '2px 8px',
-                                  borderRadius: '4px',
-                                  backgroundColor: (dcs301Option === 'split' || (dcs301Qty && dcs301Qty > 1)) ? 'rgba(168, 85, 247, 0.25)' : 'rgba(56, 189, 248, 0.25)',
-                                  color: (dcs301Option === 'split' || (dcs301Qty && dcs301Qty > 1)) ? '#c084fc' : '#38bdf8',
-                                  border: (dcs301Option === 'split' || (dcs301Qty && dcs301Qty > 1)) ? '1px solid #a855f7' : '1px solid #0284c7',
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
                                   fontWeight: 'bold',
-                                  transition: 'all 0.15s ease'
-                                }}
-                              >
-                                <span>{(dcs301Option === 'split' || (dcs301Qty && dcs301Qty > 1)) ? `🟣 拆 ${dcs301Qty} 顆集中控制 (${dcs301Qty}台)` : '🔵 部分空間共用線控 (16台群組)'}</span>
-                                <span style={{ fontSize: '10px', textDecoration: 'underline', opacity: 0.85 }}>[更換]</span>
-                              </span>
+                                  padding: '3px 8px',
+                                  borderRadius: '3px',
+                                  display: 'inline-block',
+                                  backgroundColor: isDcpaDisabled ? '#334155' : 'rgba(16, 185, 129, 0.2)',
+                                  color: isDcpaDisabled ? '#94a3b8' : '#34d399',
+                                  border: isDcpaDisabled ? '1px solid #64748b' : '1px solid #10b981'
+                                }}>
+                                  {isDcpaDisabled ? '免用' : item.tier}
+                                </span>
+                              </div>
                             </div>
-                          )}
-                        </div>
-
-                        <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: '8px' }}>
-                          <span style={{
-                            fontSize: '11px',
-                            fontWeight: 'bold',
-                            padding: '2px 6px',
-                            borderRadius: '3px',
-                            display: 'inline-block',
-                            backgroundColor: isDCS302Disabled ? '#334155' : (isLowTier ? 'rgba(56, 189, 248, 0.2)' : (ctrl.tier === '高階' ? 'rgba(234, 179, 8, 0.2)' : 'rgba(148, 163, 184, 0.2)')),
-                            color: isDCS302Disabled ? '#94a3b8' : (isLowTier ? '#38bdf8' : (ctrl.tier === '高階' ? '#facc15' : '#94a3b8')),
-                            border: isDCS302Disabled ? '1px solid #64748b' : (isLowTier ? '1px solid #38bdf8' : (ctrl.tier === '高階' ? '1px solid #facc15' : '1px solid #475569'))
-                          }}>
-                            {isDCS302Disabled ? '禁選' : (ctrl.note || ctrl.tier)}
-                          </span>
-                        </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
+                    </div>
+                  );
 
-            const lingliPanel = (
-              <div style={{
-                backgroundColor: '#0f172a',
-                border: '1.5px solid #10b981',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                boxShadow: '0 3px 12px rgba(16, 185, 129, 0.25)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '14px', fontWeight: 'bold', color: '#34d399' }}>
-                      🌐 伶俐智能管理選配清單 (Daikin 伶俐智控雲端方案)
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '12px', color: '#34d399' }}>
-                    已選項目：<strong style={{ color: '#ffffff' }}>{selectedLingli.length} 項</strong>
-                  </div>
-                </div>
-
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: isBoth ? '1fr' : 'repeat(auto-fill, minmax(240px, 1fr))',
-                  gap: '6px'
-                }}>
-                  {LINGLI_CANDIDATES.map(item => {
-                    const isSelected = selectedLingli.includes(item.model);
-                    const isDcpaDisabled = (item.model === 'DCPA01' && selectedControlModes.includes('APP'));
-
+                  if (isBoth) {
                     return (
-                      <div
-                        key={item.model}
-                        onClick={() => {
-                          if (isDcpaDisabled) {
-                            toast.warn('💡 走 APP Wi-Fi 無線架構時，設備與伶俐主機透過同區網無線連線，無需外加 DCPA01 轉接器！');
-                            return;
-                          }
-                          handleToggleLingli(item);
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '8px 12px',
-                          borderRadius: '6px',
-                          backgroundColor: isDcpaDisabled ? '#1e293b' : (isSelected ? 'rgba(16, 185, 129, 0.25)' : '#1e293b'),
-                          border: isDcpaDisabled ? '1.5px dashed #64748b' : (isSelected ? '2px solid #10b981' : '1px solid #334155'),
-                          cursor: isDcpaDisabled ? 'not-allowed' : 'pointer',
-                          opacity: isDcpaDisabled ? 0.45 : 1,
-                          transition: 'all 0.15s ease',
-                          boxShadow: (isSelected && !isDcpaDisabled) ? '0 0 10px rgba(16, 185, 129, 0.4)' : 'none',
-                          userSelect: 'none'
-                        }}
-                      >
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                          {/* 🎯 伶俐型號名稱字體放大 0.5 倍 (由 13.5px 放大至 20px) */}
-                          <div style={{ fontSize: '20px', fontWeight: 'bold', color: isDcpaDisabled ? '#94a3b8' : (isSelected ? '#ffffff' : '#f1f5f9'), display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span>{item.model}</span>
-                            {isDcpaDisabled && (
-                              <span style={{ fontSize: '10.5px', padding: '1px 5px', borderRadius: '3px', backgroundColor: '#334155', color: '#f87171', border: '1px solid #64748b' }}>
-                                🚫 Wi-Fi免用 (灰底鎖定)
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: '15px', fontWeight: 'bold', color: isDcpaDisabled ? '#64748b' : (isSelected ? '#6ee7b7' : '#a7f3d0') }}>
-                            {item.name}
-                          </div>
-                          <div style={{ fontSize: '11px', color: isDcpaDisabled ? '#64748b' : '#94a3b8' }}>
-                            {isDcpaDisabled ? '走 APP Wi-Fi 無線架構免用' : item.note}
-                          </div>
-                        </div>
-
-                        <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: '8px' }}>
-                          <span style={{
-                            fontSize: '11px',
-                            fontWeight: 'bold',
-                            padding: '3px 8px',
-                            borderRadius: '3px',
-                            display: 'inline-block',
-                            backgroundColor: isDcpaDisabled ? '#334155' : 'rgba(16, 185, 129, 0.2)',
-                            color: isDcpaDisabled ? '#94a3b8' : '#34d399',
-                            border: isDcpaDisabled ? '1px solid #64748b' : '1px solid #10b981'
-                          }}>
-                            {isDcpaDisabled ? '免用' : item.tier}
-                          </span>
-                        </div>
+                      <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)',
+                        gap: '8px',
+                        marginTop: '6px',
+                        marginBottom: '6px',
+                        flexShrink: 0
+                      }}>
+                        {centralPanel}
+                        {lingliPanel}
                       </div>
                     );
-                  })}
-                </div>
-              </div>
-            );
+                  }
 
-            if (isBoth) {
-              return (
-                <div style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)',
-                  gap: '8px',
-                  marginTop: '6px',
-                  marginBottom: '6px',
-                  flexShrink: 0
-                }}>
-                  {centralPanel}
-                  {lingliPanel}
-                </div>
-              );
-            }
+                  return (
+                    <div style={{ marginTop: '6px', marginBottom: '6px', flexShrink: 0 }}>
+                      {showCentral ? centralPanel : lingliPanel}
+                    </div>
+                  );
+                })()}
+              </>
+            )}
 
-            return (
-              <div style={{ marginTop: '6px', marginBottom: '6px', flexShrink: 0 }}>
-                {showCentral ? centralPanel : lingliPanel}
-              </div>
-            );
-          })()}
-            </>
-          )}
-
-          {/* 🎯 Tab 2: 製作冷媒流程圖 (傳入 initialTrees 確保前後切換與步驟調整時保持使用者編輯之拓撲，並即時回傳 SVG 轉 PNG 圖片) */}
-          <div style={{ flex: 1, minHeight: 0, display: activeTableTab === 'piping' ? 'flex' : 'none', flexDirection: 'column', marginTop: '4px' }}>
-            <RefrigerantPipingDiagram
-              rows={rows}
-              outdoorGroups={outdoorGroups}
-              initialTrees={customPipingTrees}
-              onSavePipingTree={(tree) => setCustomPipingTrees(tree)}
-              onSavePipingDiagramImage={handleSavePipingDiagramImage}
-            />
-          </div>
-
-          {/* 🎯 Tab 3: 全熱交換器選型 */}
-          {activeTableTab === 'hrv' && (
-            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', marginTop: '4px' }}>
-              <HeatRecoveryVentilatorTable
+            {/* 🎯 Tab 2: 製作冷媒流程圖 (傳入 initialTrees 確保前後切換與步驟調整時保持使用者編輯之拓撲，並即時回傳 SVG 轉 PNG 圖片) */}
+            <div style={{ flex: 1, minHeight: 0, display: activeTableTab === 'piping' ? 'flex' : 'none', flexDirection: 'column', marginTop: '4px' }}>
+              <RefrigerantPipingDiagram
                 rows={rows}
-                hrvState={hrvState}
-                setHrvState={setHrvState}
+                outdoorGroups={outdoorGroups}
+                initialTrees={customPipingTrees}
+                onSavePipingTree={(tree) => setCustomPipingTrees(tree)}
+                onSavePipingDiagramImage={handleSavePipingDiagramImage}
               />
             </div>
-          )}
 
-        </section>
+            {/* 🎯 Tab 3: 全熱交換器選型 */}
+            {activeTableTab === 'hrv' && (
+              <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', marginTop: '4px' }}>
+                <HeatRecoveryVentilatorTable
+                  rows={rows}
+                  hrvState={hrvState}
+                  setHrvState={setHrvState}
+                />
+              </div>
+            )}
+
+          </section>
         )}
       </div>
 
@@ -11427,9 +11455,85 @@ function App() {
                   const targetRows = exportConfirmModal.exportScope === 'selected'
                     ? rows.filter(r => r.selected)
                     : rows;
-                  // 寫入下載紀錄
+                  // 寫入下載紀錄 (彙整系統、系列別、內外機、控制元件、全熱型號與數量)
                   const token = localStorage.getItem("ac_auth_token");
                   if (token) {
+                    const sysSet = new Set();
+                    const serSet = new Set();
+                    const inMap = {};
+                    const outGroupSeen = new Set();
+                    const outMap = {};
+                    let inTotal = 0;
+                    let outTotal = 0;
+
+                    targetRows.forEach((r, idx) => {
+                      const sys = (r.system_type || fastSystem || '').trim();
+                      const ser = (r.series || fastSeries || '').trim();
+                      if (sys) sysSet.add(sys);
+                      if (ser) serSet.add(ser);
+
+                      const inM = (r.best_match_model || r.recommended_model || '').trim();
+                      const inQ = parseInt(r.unit_count, 10) || 1;
+                      if (inM && inM !== '-') {
+                        inMap[inM] = (inMap[inM] || 0) + inQ;
+                        inTotal += inQ;
+                      }
+
+                      const outM = (r.outdoor_model || '').trim();
+                      const gId = r.outdoorGroupId || `single_${idx}`;
+                      if (outM && outM !== '-' && !outGroupSeen.has(gId)) {
+                        outGroupSeen.add(gId);
+                        outMap[outM] = (outMap[outM] || 0) + 1;
+                        outTotal += 1;
+                      }
+                    });
+
+                    // 控制元件彙整 (集中控制器 + 伶俐智能管理)
+                    const ctrlMap = {};
+                    let ctrlTotal = 0;
+                    (selectedControllers || []).forEach(c => {
+                      const q = c === 'DCS301BA61' ? (parseInt(dcs301Qty, 10) || 1) : 1;
+                      ctrlMap[c] = (ctrlMap[c] || 0) + q;
+                      ctrlTotal += q;
+                    });
+                    (selectedLingli || []).forEach(l => {
+                      ctrlMap[l] = (ctrlMap[l] || 0) + 1;
+                      ctrlTotal += 1;
+                    });
+
+                    // 全熱交換器彙整
+                    const hrvMap = {};
+                    let hrvTotal = 0;
+                    const isHrvActive = !!showHrvTab && !hrvState?.hasCleared && (hrvState?.selectedIndices?.length > 0);
+                    if (isHrvActive) {
+                      let totalHrvAirflow = 0;
+                      const selSet = new Set(hrvState.selectedIndices || []);
+                      targetRows.forEach((r, idx) => {
+                        if (selSet.has(idx)) {
+                          const aM2 = parseFloat(r.area_m2) || ((parseFloat(r.area_ping) || 0) / 0.3025);
+                          const ppl = parseInt(hrvState?.peopleMap?.[idx], 10) || Math.ceil(aM2 / 5.0) || 1;
+                          const bVal = (hrvState?.airflowBasisMap && hrvState.airflowBasisMap[idx]) || 30;
+                          totalHrvAirflow += ppl * bVal;
+                        }
+                      });
+                      const matchedHrv = totalHrvAirflow > 0 ? matchHrvUnit(totalHrvAirflow) : null;
+                      if (matchedHrv?.model) {
+                        hrvMap[matchedHrv.model] = 1;
+                        hrvTotal = 1;
+                      }
+                    }
+
+                    const fmtMap = (m) => Object.entries(m).map(([k, v]) => `${k} × ${v}`).join('、');
+                    const payloadObj = {
+                      systems: Array.from(sysSet),
+                      series: Array.from(serSet),
+                      indoor: inMap,
+                      outdoor: outMap,
+                      controllers: ctrlMap,
+                      hrv: hrvMap,
+                      spaces_count: targetRows.length
+                    };
+
                     fetch("/api/audit/log-download", {
                       method: "POST",
                       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -11437,9 +11541,20 @@ function App() {
                         case_name: projName,
                         building_type: bldgType,
                         filename: `選機表-${projName}.xlsx`,
-                        equipment_summary: `共 ${targetRows.length} 個空間`
+                        equipment_summary: `共 ${targetRows.length} 個空間`,
+                        systems: Array.from(sysSet).join('、'),
+                        series_list: Array.from(serSet).join('、'),
+                        indoor_summary: fmtMap(inMap),
+                        indoor_total: inTotal,
+                        outdoor_summary: fmtMap(outMap),
+                        outdoor_total: outTotal,
+                        controller_summary: fmtMap(ctrlMap),
+                        controller_total: ctrlTotal,
+                        hrv_summary: fmtMap(hrvMap),
+                        hrv_total: hrvTotal,
+                        equipment_json: JSON.stringify(payloadObj)
                       })
-                    }).catch(() => {});
+                    }).catch(() => { });
                   }
 
                   // 若勾選存檔
@@ -12085,7 +12200,7 @@ function App() {
           >
             <span style={{ fontSize: '16px' }}>🔗</span>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ color: '#34d399', fontWeight: 'bold' }}>將勾選空間併入同一台室外機</span>
+              <span style={{ color: '#34d399', fontWeight: 'bold' }}>共用室外機</span>
               <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 'normal' }}>建立獨立大金室外機群組並配對型號</span>
             </div>
           </button>
@@ -12747,7 +12862,7 @@ function App() {
                   <div style={{ fontSize: '32px', marginBottom: '8px' }}>📐 步驟一：匯入工程底圖</div>
                   <h4 style={{ color: '#f8fafc', margin: '0 0 8px 0', fontSize: '16px' }}>匯入圖面或啟用空白工程畫布</h4>
                   <p style={{ color: '#cbd5e1', fontSize: '13px', lineHeight: '1.7' }}>
-                    點選頂部「<b>匯入平面圖</b>」上傳建案之 CAD 轉出圖（PNG/JPG/PDF），系統將自動啟動圖面預覽。<br/>
+                    點選頂部「<b>匯入平面圖</b>」上傳建案之 CAD 轉出圖（PNG/JPG/PDF），系統將自動啟動圖面預覽。<br />
                     若暫無圖檔，可點選「<b>使用空白放樣畫布</b>」，直接以標準比例尺進行空間規劃與選機！
                   </p>
                   <div style={{ marginTop: '12px', padding: '8px 12px', backgroundColor: '#1e293b', borderRadius: '6px', fontSize: '12px', color: '#38bdf8' }}>

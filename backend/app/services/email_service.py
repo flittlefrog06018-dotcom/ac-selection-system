@@ -2,6 +2,7 @@ import os
 import hmac
 import hashlib
 import smtplib
+import threading
 import urllib.parse
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -90,51 +91,56 @@ def send_admin_approval_email(applicant_email: str, applicant_name: str, departm
         print("=" * 60 + "\n")
         return {"sent": False, "reason": "SMTP_APP_PASSWORD_NOT_SET", "approve_url": approve_url, "reject_url": reject_url}
 
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = f"大金空調選機系統 <{smtp_user}>"
-        msg["To"] = admin_email
-        msg.attach(MIMEText(html_body, "html", "utf-8"))
+    def _send_async():
+        try:
+            msg = MIMEMultipart("alternative")
+            msg["Subject"] = subject
+            msg["From"] = f"大金空調選機系統 <{smtp_user}>"
+            msg["To"] = admin_email
+            msg.attach(MIMEText(html_body, "html", "utf-8"))
 
-        with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
-            server.ehlo()
-            server.starttls()
-            server.login(smtp_user, smtp_password)
-            server.sendmail(smtp_user, [admin_email], msg.as_string())
+            with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
+                server.ehlo()
+                server.starttls()
+                server.login(smtp_user, smtp_password)
+                server.sendmail(smtp_user, [admin_email], msg.as_string())
 
-        print(f"✅ 已寄出審核信至 {admin_email}（申請人：{applicant_email}）")
-        return {"sent": True, "approve_url": approve_url, "reject_url": reject_url}
-    except Exception as e:
-        print(f"❌ 寄送 Gmail 審核信失敗：{e}")
-        return {"sent": False, "reason": str(e), "approve_url": approve_url, "reject_url": reject_url}
+            print(f"✅ [背景寄信] 已寄出審核信至 {admin_email}（申請人：{applicant_email}）")
+        except Exception as e:
+            print(f"❌ [背景寄信] 寄送 Gmail 審核信失敗：{e}")
+
+    threading.Thread(target=_send_async, daemon=True).start()
+    return {"sent": True, "approve_url": approve_url, "reject_url": reject_url}
 
 
 def send_applicant_approved_email(applicant_email: str, applicant_name: str) -> bool:
-    """核通後寄信通知申請人可回系統設定新密碼"""
+    """核通後背景寄信通知申請人可回系統設定新密碼"""
     smtp_user = os.getenv("SMTP_USER", "flittlefrog06018@gmail.com").strip()
     smtp_password = os.getenv("SMTP_APP_PASSWORD", "").replace(" ", "").strip()
     if not smtp_password:
         return False
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = "【大金空調選機系統】您的帳號已審核通過，請設定新密碼開通"
-        msg["From"] = f"大金空調選機系統 <{smtp_user}>"
-        msg["To"] = applicant_email
-        html = f"""
-        <div style="font-family:'Microsoft JhengHei',sans-serif;padding:20px;color:#0f172a;">
-          <h3>🎉 {applicant_name} 您好：</h3>
-          <p>您的帳號（<b>{applicant_email}</b>）已通過管理者審核！</p>
-          <p>請回到「大金空調選機系統」登入畫面輸入您的 Email，系統將引導您設定新密碼並立即開通使用。</p>
-        </div>
-        """
-        msg.attach(MIMEText(html, "html", "utf-8"))
-        with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
-            server.ehlo()
-            server.starttls()
-            server.login(smtp_user, smtp_password)
-            server.sendmail(smtp_user, [applicant_email], msg.as_string())
-        return True
-    except Exception as e:
-        print(f"⚠️ 寄送開通通知給申請人失敗：{e}")
-        return False
+
+    def _send_notify():
+        try:
+            msg = MIMEMultipart("alternative")
+            msg["Subject"] = "【大金空調選機系統】您的帳號已審核通過，請設定新密碼開通"
+            msg["From"] = f"大金空調選機系統 <{smtp_user}>"
+            msg["To"] = applicant_email
+            html = f"""
+            <div style="font-family:'Microsoft JhengHei',sans-serif;padding:20px;color:#0f172a;">
+              <h3>🎉 {applicant_name} 您好：</h3>
+              <p>您的帳號（<b>{applicant_email}</b>）已通過管理者審核！</p>
+              <p>請回到「大金空調選機系統」登入畫面輸入您的 Email，系統將引導您設定新密碼並立即開通使用。</p>
+            </div>
+            """
+            msg.attach(MIMEText(html, "html", "utf-8"))
+            with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
+                server.ehlo()
+                server.starttls()
+                server.login(smtp_user, smtp_password)
+                server.sendmail(smtp_user, [applicant_email], msg.as_string())
+        except Exception as e:
+            print(f"⚠️ 寄送開通通知給申請人失敗：{e}")
+
+    threading.Thread(target=_send_notify, daemon=True).start()
+    return True

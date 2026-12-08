@@ -5,13 +5,56 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any, List
+from dotenv import load_dotenv
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
-DB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data")
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+load_dotenv(os.path.join(BASE_DIR, "config.env"))
+
+DB_DIR = os.path.join(BASE_DIR, "data")
 DB_PATH = os.path.join(DB_DIR, "auth.db")
 
 ALLOWED_EMAIL_DOMAIN = "@hotaidev.com.tw"
+ADMIN_DEFAULT_PASSWORD = os.getenv("ADMIN_PASSWORD", "$0168daikin2026")
+
+
+class _PgCursorWrapper:
+    """讓 psycopg2 cursor 相容 SQLite 的 ? 佔位符與 dict-like 欄位存取"""
+    def __init__(self, cur):
+        self._cur = cur
+
+    def execute(self, sql: str, params=()):
+        pg_sql = sql.replace("?", "%s")
+        return self._cur.execute(pg_sql, params or ())
+
+    def fetchone(self):
+        return self._cur.fetchone()
+
+    def fetchall(self):
+        return self._cur.fetchall()
+
+
+class _PgConnWrapper:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def cursor(self):
+        import psycopg2.extras
+        return _PgCursorWrapper(self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor))
+
+    def commit(self):
+        self._conn.commit()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_type:
+            self._conn.rollback()
+        else:
+            self._conn.commit()
+        self._conn.close()
 
 
 class AuthService:
@@ -24,10 +67,18 @@ class AuthService:
         return cls._instance
 
     def __init__(self):
-        os.makedirs(DB_DIR, exist_ok=True)
+        self.database_url = os.getenv("DATABASE_URL", "").strip()
+        if self.database_url.startswith("postgres://"):
+            self.database_url = "postgresql://" + self.database_url[len("postgres://"):]
+        self.use_postgres = bool(self.database_url)
+        if not self.use_postgres:
+            os.makedirs(DB_DIR, exist_ok=True)
         self._init_db()
 
     def _get_connection(self):
+        if self.use_postgres:
+            import psycopg2
+            return _PgConnWrapper(psycopg2.connect(self.database_url))
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
         return conn
@@ -35,12 +86,22 @@ class AuthService:
     def _hash_password(self, password: str, salt: str) -> str:
         return hashlib.sha256((salt + password + "DAIKIN_SECRET_PEPPER_2026").encode("utf-8")).hexdigest()
 
+    def _ensure_column(self, cursor, table: str, col_name: str, col_def: str):
+        if self.use_postgres:
+            cursor.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col_name} {col_def}")
+        else:
+            cursor.execute(f"PRAGMA table_info({table})")
+            cols = [col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()]
+            if col_name not in cols:
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
+
     def _init_db(self):
+        pk_def = "SERIAL PRIMARY KEY" if self.use_postgres else "INTEGER PRIMARY KEY AUTOINCREMENT"
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("""
+            cursor.execute(f"""
                 CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_def},
                     username TEXT UNIQUE NOT NULL,
                     email TEXT,
                     password_hash TEXT NOT NULL,
@@ -55,9 +116,6 @@ class AuthService:
                     created_at TEXT NOT NULL
                 )
             """)
-
-            cursor.execute("PRAGMA table_info(users)")
-            cols = [col[1] for col in cursor.fetchall()]
             for col_name, col_def in [
                 ("email", "TEXT"),
                 ("department", "TEXT DEFAULT ''"),
@@ -65,12 +123,11 @@ class AuthService:
                 ("reviewed_at", "TEXT DEFAULT ''"),
                 ("last_login_at", "TEXT DEFAULT ''"),
             ]:
-                if col_name not in cols:
-                    cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
+                self._ensure_column(cursor, "users", col_name, col_def)
 
-            cursor.execute("""
+            cursor.execute(f"""
                 CREATE TABLE IF NOT EXISTS audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_def},
                     username TEXT NOT NULL,
                     email TEXT,
                     display_name TEXT NOT NULL,
@@ -82,28 +139,48 @@ class AuthService:
                     timestamp TEXT NOT NULL
                 )
             """)
+            self._ensure_column(cursor, "audit_logs", "email", "TEXT")
+            self._ensure_column(cursor, "audit_logs", "department", "TEXT DEFAULT ''")
 
-            cursor.execute("PRAGMA table_info(audit_logs)")
-            audit_cols = [col[1] for col in cursor.fetchall()]
-            if "email" not in audit_cols:
-                cursor.execute("ALTER TABLE audit_logs ADD COLUMN email TEXT")
-            if "department" not in audit_cols:
-                cursor.execute("ALTER TABLE audit_logs ADD COLUMN department TEXT DEFAULT ''")
-
-            cursor.execute("""
+            cursor.execute(f"""
                 CREATE TABLE IF NOT EXISTS download_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id {pk_def},
                     email TEXT NOT NULL,
                     display_name TEXT NOT NULL,
                     department TEXT DEFAULT '',
                     case_name TEXT NOT NULL,
                     building_type TEXT NOT NULL,
+                    systems TEXT DEFAULT '',
+                    series_list TEXT DEFAULT '',
+                    indoor_summary TEXT DEFAULT '',
+                    indoor_total INTEGER DEFAULT 0,
+                    outdoor_summary TEXT DEFAULT '',
+                    outdoor_total INTEGER DEFAULT 0,
+                    controller_summary TEXT DEFAULT '',
+                    controller_total INTEGER DEFAULT 0,
+                    hrv_summary TEXT DEFAULT '',
+                    hrv_total INTEGER DEFAULT 0,
+                    equipment_json TEXT DEFAULT '',
                     filename TEXT DEFAULT '',
                     equipment_summary TEXT DEFAULT '',
                     ip_address TEXT DEFAULT '',
                     timestamp TEXT NOT NULL
                 )
             """)
+            for col_name, col_def in [
+                ("systems", "TEXT DEFAULT ''"),
+                ("series_list", "TEXT DEFAULT ''"),
+                ("indoor_summary", "TEXT DEFAULT ''"),
+                ("indoor_total", "INTEGER DEFAULT 0"),
+                ("outdoor_summary", "TEXT DEFAULT ''"),
+                ("outdoor_total", "INTEGER DEFAULT 0"),
+                ("controller_summary", "TEXT DEFAULT ''"),
+                ("controller_total", "INTEGER DEFAULT 0"),
+                ("hrv_summary", "TEXT DEFAULT ''"),
+                ("hrv_total", "INTEGER DEFAULT 0"),
+                ("equipment_json", "TEXT DEFAULT ''"),
+            ]:
+                self._ensure_column(cursor, "download_logs", col_name, col_def)
 
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS sessions (
@@ -115,19 +192,19 @@ class AuthService:
                 )
             """)
 
-            # 預設系統管理員帳號（供管理者登入查看後台紀錄使用）
+            # 預設系統管理員帳號（密碼：$0168daikin2026）
             default_users = [
-                ("flittlefrog06018@gmail.com", "flittlefrog06018@gmail.com", "daikin2026", "系統管理員", "設計支援部", "admin"),
-                ("admin", "admin@daikin.com.tw", "daikin2026", "系統管理員", "設計支援部", "admin"),
+                ("flittlefrog06018@gmail.com", "flittlefrog06018@gmail.com", ADMIN_DEFAULT_PASSWORD, "系統管理員", "設計支援部", "admin"),
+                ("admin", "admin@daikin.com.tw", ADMIN_DEFAULT_PASSWORD, "系統管理員", "設計支援部", "admin"),
             ]
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
             for u, em, p, name, dept, role in default_users:
                 cursor.execute("SELECT id FROM users WHERE username = ? OR email = ?", (u, em))
                 row = cursor.fetchone()
+                salt = secrets.token_hex(8)
+                pwd_hash = self._hash_password(p, salt)
                 if not row:
-                    salt = secrets.token_hex(8)
-                    pwd_hash = self._hash_password(p, salt)
                     cursor.execute(
                         """INSERT INTO users
                            (username, email, password_hash, salt, display_name, department, role, status, is_active, created_at)
@@ -136,8 +213,8 @@ class AuthService:
                     )
                 else:
                     cursor.execute(
-                        "UPDATE users SET email = ?, department = ?, status = 'approved', is_active = 1 WHERE id = ?",
-                        (em, dept, row[0])
+                        "UPDATE users SET email = ?, department = ?, password_hash = ?, salt = ?, status = 'approved', is_active = 1 WHERE id = ?",
+                        (em, dept, pwd_hash, salt, row["id"])
                     )
 
             conn.commit()
@@ -510,6 +587,17 @@ class AuthService:
         building_type: str,
         filename: str = "",
         equipment_summary: str = "",
+        systems: str = "",
+        series_list: str = "",
+        indoor_summary: str = "",
+        indoor_total: int = 0,
+        outdoor_summary: str = "",
+        outdoor_total: int = 0,
+        controller_summary: str = "",
+        controller_total: int = 0,
+        hrv_summary: str = "",
+        hrv_total: int = 0,
+        equipment_json: str = "",
         ip_address: str = "",
         user_agent: str = "",
     ) -> Dict[str, Any]:
@@ -518,15 +606,29 @@ class AuthService:
             cursor = conn.cursor()
             cursor.execute(
                 """INSERT INTO download_logs
-                   (email, display_name, department, case_name, building_type, filename, equipment_summary, ip_address, timestamp)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (email, display_name, department, case_name, building_type, filename, equipment_summary, ip_address, now_str)
+                   (email, display_name, department, case_name, building_type,
+                    systems, series_list, indoor_summary, indoor_total,
+                    outdoor_summary, outdoor_total, controller_summary, controller_total,
+                    hrv_summary, hrv_total, equipment_json,
+                    filename, equipment_summary, ip_address, timestamp)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    email, display_name, department, case_name, building_type,
+                    systems, series_list, indoor_summary, int(indoor_total or 0),
+                    outdoor_summary, int(outdoor_total or 0), controller_summary, int(controller_total or 0),
+                    hrv_summary, int(hrv_total or 0), equipment_json,
+                    filename, equipment_summary, ip_address, now_str
+                )
             )
             cursor.execute(
                 """INSERT INTO audit_logs
                    (username, email, display_name, department, action, ip_address, user_agent, details, timestamp)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (email, email, display_name, department, "EXPORT_EXCEL", ip_address, user_agent, f"案名：{case_name}｜建物屬性：{building_type}｜檔名：{filename}", now_str)
+                (
+                    email, email, display_name, department, "EXPORT_EXCEL", ip_address, user_agent,
+                    f"案名：{case_name}｜建物屬性：{building_type}｜系統：{systems}｜內機：{indoor_total}台｜外機：{outdoor_total}台｜控：{controller_total}｜全熱：{hrv_total}",
+                    now_str
+                )
             )
             conn.commit()
         return {"success": True, "timestamp": now_str}
@@ -639,7 +741,7 @@ class AuthService:
         ]
         style_sheet(ws_login, ["紀錄ID", "時間", "Email", "姓名", "單位", "動作類型", "結果明細", "來源IP"], login_rows)
 
-        # 分頁3：下載紀錄
+        # 分頁3：下載紀錄 (方案 B：單一總表含系統、系列別、內外機、控制元件與全熱明細)
         ws_dl = wb.create_sheet("下載紀錄")
         dls = self.get_download_logs(limit=1000)
         dl_rows = [
@@ -651,13 +753,34 @@ class AuthService:
                 d.get("department", ""),
                 d.get("case_name", ""),
                 d.get("building_type", ""),
+                d.get("systems", "") or "-",
+                d.get("series_list", "") or "-",
+                d.get("indoor_summary", "") or d.get("equipment_summary", "") or "-",
+                d.get("indoor_total", 0),
+                d.get("outdoor_summary", "") or "-",
+                d.get("outdoor_total", 0),
+                d.get("controller_summary", "") or "-",
+                d.get("controller_total", 0),
+                d.get("hrv_summary", "") or "-",
+                d.get("hrv_total", 0),
                 d.get("filename", ""),
-                d.get("equipment_summary", ""),
                 d.get("ip_address", ""),
             ]
             for d in dls
         ]
-        style_sheet(ws_dl, ["下載ID", "下載時間", "Email", "下載人姓名", "單位", "案名", "建物屬性", "匯出檔名", "設備摘要", "來源IP"], dl_rows)
+        style_sheet(
+            ws_dl,
+            [
+                "下載ID", "下載時間", "Email", "下載人姓名", "單位", "案名", "建物屬性",
+                "選用系統", "選用系列別",
+                "室內機明細 (型號×數量)", "室內機總台數",
+                "室外機明細 (型號×數量)", "室外機總台數",
+                "控制元件明細 (型號×數量)", "控制元件總數",
+                "全熱交換器明細 (型號×數量)", "全熱總台數",
+                "匯出檔名", "來源IP"
+            ],
+            dl_rows
+        )
 
         buf = io.BytesIO()
         wb.save(buf)

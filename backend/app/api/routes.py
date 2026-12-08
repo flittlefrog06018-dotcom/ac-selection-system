@@ -802,6 +802,17 @@ class DownloadLogRequest(BaseModel):
     building_type: str
     filename: Optional[str] = ""
     equipment_summary: Optional[str] = ""
+    systems: Optional[str] = ""
+    series_list: Optional[str] = ""
+    indoor_summary: Optional[str] = ""
+    indoor_total: Optional[int] = 0
+    outdoor_summary: Optional[str] = ""
+    outdoor_total: Optional[int] = 0
+    controller_summary: Optional[str] = ""
+    controller_total: Optional[int] = 0
+    hrv_summary: Optional[str] = ""
+    hrv_total: Optional[int] = 0
+    equipment_json: Optional[str] = ""
 
 class ActionLogRequest(BaseModel):
     action: str
@@ -1043,6 +1054,17 @@ async def api_log_download(payload: DownloadLogRequest, request: Request):
         building_type=payload.building_type.strip(),
         filename=payload.filename or "",
         equipment_summary=payload.equipment_summary or "",
+        systems=payload.systems or "",
+        series_list=payload.series_list or "",
+        indoor_summary=payload.indoor_summary or "",
+        indoor_total=payload.indoor_total or 0,
+        outdoor_summary=payload.outdoor_summary or "",
+        outdoor_total=payload.outdoor_total or 0,
+        controller_summary=payload.controller_summary or "",
+        controller_total=payload.controller_total or 0,
+        hrv_summary=payload.hrv_summary or "",
+        hrv_total=payload.hrv_total or 0,
+        equipment_json=payload.equipment_json or "",
         ip_address=ip,
         user_agent=ua,
     )
