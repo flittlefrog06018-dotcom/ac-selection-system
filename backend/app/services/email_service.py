@@ -3,6 +3,7 @@ import hmac
 import hashlib
 import smtplib
 import threading
+import requests
 import urllib.parse
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -82,16 +83,33 @@ def send_admin_approval_email(applicant_email: str, applicant_name: str, departm
     </html>
     """
 
-    if not smtp_password:
-        print("\n" + "=" * 60)
-        print(f"⚠️ [SMTP_APP_PASSWORD 未設定] 未實際寄出 Gmail，但已產生審核連結：")
-        print(f"   申請人：{applicant_name} ({applicant_email}) / 單位：{department}")
-        print(f"   🟢 通過核准：{approve_url}")
-        print(f"   🔴 拒絕申請：{reject_url}")
-        print("=" * 60 + "\n")
+    webhook_url = os.getenv("GMAIL_WEBHOOK_URL", "").strip()
+
+    if not webhook_url and not smtp_password:
+        print("\n" + "=" * 60, flush=True)
+        print(f"⚠️ [GMAIL_WEBHOOK_URL 與 SMTP_APP_PASSWORD 均未設定] 未實際寄出 Gmail，但已產生審核連結：", flush=True)
+        print(f"   申請人：{applicant_name} ({applicant_email}) / 單位：{department}", flush=True)
+        print(f"   🟢 通過核准：{approve_url}", flush=True)
+        print(f"   🔴 拒絕申請：{reject_url}", flush=True)
+        print("=" * 60 + "\n", flush=True)
         return {"sent": False, "reason": "SMTP_APP_PASSWORD_NOT_SET", "approve_url": approve_url, "reject_url": reject_url}
 
     def _send_async():
+        # 優先使用 Google Apps Script HTTPS Webhook (繞過 Render Free SMTP 587/465 封鎖)
+        if webhook_url:
+            try:
+                resp = requests.post(
+                    webhook_url,
+                    json={"to": admin_email, "subject": subject, "htmlBody": html_body},
+                    timeout=15
+                )
+                print(f"✅ [背景寄信-Webhook] status={resp.status_code} body={resp.text[:120]}", flush=True)
+                return
+            except Exception as e:
+                print(f"❌ [背景寄信-Webhook] 失敗：{e}", flush=True)
+
+        if not smtp_password:
+            return
         try:
             msg = MIMEMultipart("alternative")
             msg["Subject"] = subject
@@ -105,9 +123,9 @@ def send_admin_approval_email(applicant_email: str, applicant_name: str, departm
                 server.login(smtp_user, smtp_password)
                 server.sendmail(smtp_user, [admin_email], msg.as_string())
 
-            print(f"✅ [背景寄信] 已寄出審核信至 {admin_email}（申請人：{applicant_email}）")
+            print(f"✅ [背景寄信-SMTP] 已寄出審核信至 {admin_email}（申請人：{applicant_email}）", flush=True)
         except Exception as e:
-            print(f"❌ [背景寄信] 寄送 Gmail 審核信失敗：{e}")
+            print(f"❌ [背景寄信-SMTP] 寄送 Gmail 審核信失敗：{e}", flush=True)
 
     threading.Thread(target=_send_async, daemon=True).start()
     return {"sent": True, "approve_url": approve_url, "reject_url": reject_url}
@@ -115,24 +133,35 @@ def send_admin_approval_email(applicant_email: str, applicant_name: str, departm
 
 def send_applicant_approved_email(applicant_email: str, applicant_name: str) -> bool:
     """核通後背景寄信通知申請人可回系統設定新密碼"""
+    webhook_url = os.getenv("GMAIL_WEBHOOK_URL", "").strip()
     smtp_user = os.getenv("SMTP_USER", "flittlefrog06018@gmail.com").strip()
     smtp_password = os.getenv("SMTP_APP_PASSWORD", "").replace(" ", "").strip()
-    if not smtp_password:
+    if not webhook_url and not smtp_password:
         return False
 
+    subject = "【大金空調選機系統】您的帳號已審核通過，請設定新密碼開通"
+    html = f"""
+    <div style="font-family:'Microsoft JhengHei',sans-serif;padding:20px;color:#0f172a;">
+      <h3>🎉 {applicant_name} 您好：</h3>
+      <p>您的帳號（<b>{applicant_email}</b>）已通過管理者審核！</p>
+      <p>請回到「大金空調選機系統」登入畫面輸入您的 Email，系統將引導您設定新密碼並立即開通使用。</p>
+    </div>
+    """
+
     def _send_notify():
+        if webhook_url:
+            try:
+                requests.post(webhook_url, json={"to": applicant_email, "subject": subject, "htmlBody": html}, timeout=15)
+                return
+            except Exception as e:
+                print(f"⚠️ [開通通知-Webhook] 失敗：{e}", flush=True)
+        if not smtp_password:
+            return
         try:
             msg = MIMEMultipart("alternative")
-            msg["Subject"] = "【大金空調選機系統】您的帳號已審核通過，請設定新密碼開通"
+            msg["Subject"] = subject
             msg["From"] = f"大金空調選機系統 <{smtp_user}>"
             msg["To"] = applicant_email
-            html = f"""
-            <div style="font-family:'Microsoft JhengHei',sans-serif;padding:20px;color:#0f172a;">
-              <h3>🎉 {applicant_name} 您好：</h3>
-              <p>您的帳號（<b>{applicant_email}</b>）已通過管理者審核！</p>
-              <p>請回到「大金空調選機系統」登入畫面輸入您的 Email，系統將引導您設定新密碼並立即開通使用。</p>
-            </div>
-            """
             msg.attach(MIMEText(html, "html", "utf-8"))
             with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
                 server.ehlo()
@@ -140,7 +169,7 @@ def send_applicant_approved_email(applicant_email: str, applicant_name: str) -> 
                 server.login(smtp_user, smtp_password)
                 server.sendmail(smtp_user, [applicant_email], msg.as_string())
         except Exception as e:
-            print(f"⚠️ 寄送開通通知給申請人失敗：{e}")
+            print(f"⚠️ 寄送開通通知給申請人失敗：{e}", flush=True)
 
     threading.Thread(target=_send_notify, daemon=True).start()
     return True
