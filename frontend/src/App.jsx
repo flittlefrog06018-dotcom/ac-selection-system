@@ -455,6 +455,9 @@ function App() {
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
   const [registerLoading, setRegisterLoading] = useState(false);
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // 啟動時向後端驗證 Token 是否仍有效
   useEffect(() => {
@@ -6443,13 +6446,26 @@ function App() {
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
                 登入密碼 <span style={{ color: '#64748b', fontWeight: 'normal' }}>(若剛通過審核請直接點下方登入設定新密碼)</span>
               </label>
-              <input
-                type="password"
-                placeholder="請輸入密碼"
-                value={loginForm.password}
-                onChange={(e) => setLoginForm(prev => ({ ...prev, password: e.target.value }))}
-                style={inputStyle}
-              />
+              <div style={{ position: 'relative', marginBottom: '12px' }}>
+                <input
+                  type={showLoginPassword ? "text" : "password"}
+                  placeholder="請輸入密碼"
+                  value={loginForm.password}
+                  onChange={(e) => setLoginForm(prev => ({ ...prev, password: e.target.value }))}
+                  style={{ ...inputStyle, marginBottom: 0, paddingRight: '40px' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPassword(v => !v)}
+                  title={showLoginPassword ? "隱藏密碼" : "顯示密碼"}
+                  style={{
+                    position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)',
+                    background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px', padding: '2px 4px'
+                  }}
+                >
+                  {showLoginPassword ? '🙈' : '👁️'}
+                </button>
+              </div>
               <button
                 type="submit"
                 disabled={loginLoading}
@@ -6556,45 +6572,56 @@ function App() {
                 ✅ 帳號 <b>{newPasswordForm.email}</b> 已通過審核！請設定您的新密碼以完成開通。
               </div>
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
-                設定新密碼（至少 8 碼）
+                設定新密碼
               </label>
-              <input
-                type="password"
-                placeholder="須含大小寫英文、數字及特殊符號"
-                value={newPasswordForm.password}
-                onChange={(e) => setNewPasswordForm(prev => ({ ...prev, password: e.target.value }))}
-                style={inputStyle}
-                required
-              />
-              {/* 密碼強度即時檢核清單 */}
-              <div style={{
-                display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 8px',
-                backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px',
-                padding: '8px 10px', marginBottom: '12px', fontSize: '11.5px'
-              }}>
-                {[
-                  { ok: (newPasswordForm.password || '').length >= 8, label: '至少 8 位字元' },
-                  { ok: /[A-Z]/.test(newPasswordForm.password || ''), label: '英文大寫 (A-Z)' },
-                  { ok: /[a-z]/.test(newPasswordForm.password || ''), label: '英文小寫 (a-z)' },
-                  { ok: /[0-9]/.test(newPasswordForm.password || ''), label: '數字 (0-9)' },
-                  { ok: /[^A-Za-z0-9]/.test(newPasswordForm.password || ''), label: '特殊符號 (!@#$...)' },
-                ].map((rule, idx) => (
-                  <div key={idx} style={{ color: rule.ok ? '#34d399' : '#94a3b8', fontWeight: rule.ok ? 'bold' : 'normal' }}>
-                    {rule.ok ? '✔' : '○'} {rule.label}
-                  </div>
-                ))}
+              <div style={{ position: 'relative', marginBottom: '6px' }}>
+                <input
+                  type={showNewPassword ? "text" : "password"}
+                  placeholder="請輸入新密碼"
+                  value={newPasswordForm.password}
+                  onChange={(e) => setNewPasswordForm(prev => ({ ...prev, password: e.target.value }))}
+                  style={{ ...inputStyle, marginBottom: 0, paddingRight: '40px' }}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword(v => !v)}
+                  title={showNewPassword ? "隱藏密碼" : "顯示密碼"}
+                  style={{
+                    position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)',
+                    background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px', padding: '2px 4px'
+                  }}
+                >
+                  {showNewPassword ? '🙈' : '👁️'}
+                </button>
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#94a3b8', marginBottom: '12px' }}>
+                至少 8 位字元，密碼須包含英文大小寫、數字與特殊符號
               </div>
               <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
                 再次確認新密碼
               </label>
-              <input
-                type="password"
-                placeholder="請再次輸入新密碼"
-                value={newPasswordForm.confirmPassword}
-                onChange={(e) => setNewPasswordForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
-                style={inputStyle}
-                required
-              />
+              <div style={{ position: 'relative', marginBottom: '12px' }}>
+                <input
+                  type={showConfirmPassword ? "text" : "password"}
+                  placeholder="請再次輸入新密碼"
+                  value={newPasswordForm.confirmPassword}
+                  onChange={(e) => setNewPasswordForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                  style={{ ...inputStyle, marginBottom: 0, paddingRight: '40px' }}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(v => !v)}
+                  title={showConfirmPassword ? "隱藏密碼" : "顯示密碼"}
+                  style={{
+                    position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)',
+                    background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px', padding: '2px 4px'
+                  }}
+                >
+                  {showConfirmPassword ? '🙈' : '👁️'}
+                </button>
+              </div>
               <button
                 type="submit"
                 disabled={loginLoading}
