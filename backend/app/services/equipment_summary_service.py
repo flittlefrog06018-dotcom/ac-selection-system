@@ -450,8 +450,6 @@ class EquipmentSummaryService:
         if has_any_vrv:
             ws2.cell(row=2, column=5).value = "大金 VRV 冷媒管路示意架構圖 (直式流程圖與管徑標註)"
             ws2.cell(row=2, column=5).font = Font(name="微軟正黑體", size=14, bold=True, color="005A9E")
-            ws2.cell(row=2, column=14).value = "大金 VRV 冷媒管路水平示意架構圖 (橫式管路配置與管徑標註)"
-            ws2.cell(row=2, column=14).font = Font(name="微軟正黑體", size=14, bold=True, color="005A9E")
 
         curr_r = 5
         sys_counter = 1
@@ -554,10 +552,6 @@ class EquipmentSummaryService:
                         diag_vert_buf = DaikinFlowchartDiagramDrawer.draw_system_diagram(out_m, items_to_draw)
                         xl_img_vert = OpenpyxlImage(diag_vert_buf)
                         ws2.add_image(xl_img_vert, f"E{img_curr_row}")
-
-                        diag_horiz_buf = DaikinFlowchartDiagramDrawer.draw_horizontal_system_diagram(out_m, items_to_draw)
-                        xl_img_horiz = OpenpyxlImage(diag_horiz_buf)
-                        ws2.add_image(xl_img_horiz, f"N{img_curr_row}")
 
                     num_u = max(len(g_data.get("custom_items") or g_data["indoor_list"]), 2)
                     rows_occupied = max(num_u * 4 + 4, 18)
@@ -852,12 +846,26 @@ class EquipmentSummaryService:
                     pass
             return 0.0
 
+        def get_sys_rank(sys_cat_str: str) -> int:
+            s = str(sys_cat_str or "").upper()
+            if "1對1" in s or "1對一" in s:
+                return 1
+            if "多聯" in s or "MULTI" in s:
+                return 2
+            if "商用" in s or "SA" in s:
+                return 3
+            if "VRV" in s:
+                return 4
+            return 5
+
         def equip_sort_key(item):
-            # 1. 室外機優先置頂 (0)，室內機與其他在後 (1)
+            # 1. 系統類別順序：RA家用1對1 -> 家用多聯 -> 商用/SA -> VRV
+            sys_rank = get_sys_rank(item.get("sys_cat", ""))
+            # 2. 同系統內室外機優先置頂 (0)，室內機在後 (1)
             is_out = 0 if item.get("is_outdoor") else 1
-            # 2. 容量從小到大升冪
+            # 3. 容量從小到大升冪
             cap = extract_capacity(item.get("model", ""), item.get("cap_kw"))
-            return (is_out, cap, item.get("name", ""))
+            return (sys_rank, is_out, cap, item.get("name", ""))
 
         sorted_equip_list = sorted(aggregated_equip.values(), key=equip_sort_key)
 
@@ -1200,7 +1208,7 @@ class EquipmentSummaryService:
                     "qty": 1,
                     "unit": "組",
                     "unit_price": filter_price,
-                    "notes": "全熱交換器專用PM2.5濾網 (EQUIPMENT_Data第10列)"
+                    "notes": "全熱交換器專用PM2.5濾網"
                 })
             hrv_items_list.append({
                 "sys_cat": "HRV",

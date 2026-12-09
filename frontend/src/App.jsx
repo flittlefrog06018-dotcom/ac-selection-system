@@ -1184,6 +1184,8 @@ function App() {
     selectedCount: 0,
     projectName: '',
     buildingType: '',            // 🎯 強制填寫：建物屬性 (9類)
+    showKw: true,                // 🎯 負荷顯示單位：kW (W/㎡, kW/坪, kW)
+    showKcal: true,              // 🎯 負荷顯示單位：kcal/hr
     saveProjectFile: true,       // 🎯 預設勾選：同步儲存/下載 .daikin 專案檔
     saveToIndexedDB: true,       // 🎯 預設勾選：儲存至本機案場庫
     exportScope: 'all'           // 'all' | 'selected'
@@ -4473,6 +4475,7 @@ function App() {
       const rawSel = activeHrv?.selectedIndices;
       const hrvSelectedSet = new Set(isHrvActive ? (rawSel || []) : []);
       const isHrvSelected = (idx) => hrvSelectedSet.has(idx);
+      let totalHrvAirflow = 0;
 
       flatRowsToRender.forEach((r, idx) => {
         const aM2 = parseFloat(r.area_m2) || ((parseFloat(r.area_ping) || 0) / 0.3025);
@@ -4503,7 +4506,7 @@ function App() {
             qty: 1,
             unit: "組",
             unit_price: fPrice,
-            notes: "全熱交換器專用PM2.5濾網 (EQUIPMENT_Data第10列)"
+            notes: "全熱交換器專用PM2.5濾網"
           });
         }
         hrvItems.push({
@@ -4656,12 +4659,25 @@ function App() {
       });
       const finalEquipItems = Array.from(aggregatedEquipMap.values());
 
-      // 🎯 核心排序規範：家用多聯/VRV 等多聯系統，室外機優先依容量從小到大放置於上方，接著再依序排列室內機 (同樣由容量小到大排列)
+      // 🎯 核心排序規範：1. 系統類別順序 (RA家用1對1 -> 家用多聯 -> 商用/SA -> VRV) 2. 同系統先室外機再室內機 3. 容量由小到大
+      const getSysRank = (sysCatStr) => {
+        const s = String(sysCatStr || "").toUpperCase();
+        if (s.includes("1對1") || s.includes("1對一")) return 1;
+        if (s.includes("多聯") || s.includes("MULTI")) return 2;
+        if (s.includes("商用") || s.includes("SA")) return 3;
+        if (s.includes("VRV")) return 4;
+        return 5;
+      };
       finalEquipItems.sort((a, b) => {
+        const rankA = getSysRank(a.sys_cat);
+        const rankB = getSysRank(b.sys_cat);
+        if (rankA !== rankB) {
+          return rankA - rankB;
+        }
         const aIsOut = Boolean(a.is_outdoor || a.name.includes("室外機"));
         const bIsOut = Boolean(b.is_outdoor || b.name.includes("室外機"));
         if (aIsOut !== bIsOut) {
-          return aIsOut ? -1 : 1; // 室外機優先排在上方
+          return aIsOut ? -1 : 1; // 同系統內室外機優先排在上方，接著排室內機
         }
 
         const getCap = (it) => {
@@ -5490,7 +5506,7 @@ function App() {
     }
   };
 
-  const exportExcelClientSideFallback = async (baseCaseName, filteredRows) => {
+  const exportExcelClientSideFallback = async (baseCaseName, filteredRows, unitOptions = { showKw: true, showKcal: true }) => {
     try {
       let wb = new ExcelJS.Workbook();
       let isTemplateLoaded = false;
@@ -5694,10 +5710,10 @@ function App() {
         excelRow.getCell(8).value = basis;                                    // Col H: 每坪建議負荷值 (kcal/hr/坪)
         excelRow.getCell(9).value = { formula: `H${rowIdx}*0.3025`, result: Math.round(basis * 0.3025) }; // Col I: 每坪建議負荷值 (kcal/hr/㎡)
         excelRow.getCell(10).value = { formula: `H${rowIdx}/0.86*0.3025`, result: parseFloat(((basis / 0.86) * 0.3025).toFixed(2)) }; // Col J: 每坪建議負荷值 (W/㎡)
-        excelRow.getCell(11).value = kwPerPing;                               // Col K: (kW/坪)
-        excelRow.getCell(12).value = demandKw;                                // Col L: 總熱負荷 (kW)
+        excelRow.getCell(11).value = { formula: `H${rowIdx}/860`, result: kwPerPing }; // Col K: (kW/坪)
+        excelRow.getCell(12).value = { formula: `K${rowIdx}*F${rowIdx}`, result: demandKw }; // Col L: 總熱負荷 (kW)
         excelRow.getCell(12).numFmt = '0.0';
-        excelRow.getCell(13).value = demandKcal;                              // Col M: 總熱負荷 (kcal/hr)
+        excelRow.getCell(13).value = { formula: `H${rowIdx}*F${rowIdx}`, result: demandKcal }; // Col M: 總熱負荷 (kcal/hr)
         excelRow.getCell(14).value = modelStr;                                // Col N: 室內機型號
         excelRow.getCell(15).value = qty;                                     // Col O: 室內機台數
         excelRow.getCell(16).value = singleCapKcal;                           // Col P: 冷房能力 (kcal/hr)
@@ -5707,14 +5723,14 @@ function App() {
         excelRow.getCell(20).value = powerConsumption;                        // Col T: 單台耗電量 kW
         excelRow.getCell(21).value = maxCurrent;                              // Col U: 單台最大電流 A
         excelRow.getCell(22).value = dimensions;                              // Col V: 尺寸 mm (H×W×D)
-        excelRow.getCell(23).value = totalCapKcal;                           // Col W: 室內冷房總能力 (kcal/hr)
-        excelRow.getCell(24).value = totalCapKw;                             // Col X: 室內冷房總能力 (kW)
+        excelRow.getCell(23).value = { formula: `P${rowIdx}*O${rowIdx}`, result: totalCapKcal }; // Col W: 室內冷房總能力 (kcal/hr)
+        excelRow.getCell(24).value = { formula: `Q${rowIdx}*O${rowIdx}`, result: totalCapKw };   // Col X: 室內冷房總能力 (kW)
         excelRow.getCell(25).value = nominalSubtotal;                         // Col Y (25): 標稱能力小計 (僅 VRV 為小計，RA/SA 為 -)
         excelRow.getCell(26).value = pwrConSubtotal;                          // Col Z (26): 耗電量小計 kW
-        excelRow.getCell(27).value = { formula: `AB${rowIdx}*0.3025`, result: Math.round(actualKcalPerPing * 0.3025) }; // Col AA: 每坪平均負荷值 (kcal/hr/㎡)
-        excelRow.getCell(28).value = actualKcalPerPing;                       // Col AB
-        excelRow.getCell(29).value = actualKwPerPing;                         // Col AC
-        excelRow.getCell(30).value = pingPerUsrt;                             // Col AD
+        excelRow.getCell(27).value = { formula: `IFERROR(W${rowIdx}/E${rowIdx},"")`, result: areaM2 > 0 ? Math.round(totalCapKcal / areaM2) : "" }; // Col AA: 每坪平均負荷值 (kcal/hr/㎡)
+        excelRow.getCell(28).value = { formula: `IFERROR(W${rowIdx}/F${rowIdx},"")`, result: ping > 0 ? Math.round(totalCapKcal / ping) : "" };     // Col AB: 每坪平均負荷值 (kcal/hr/坪)
+        excelRow.getCell(29).value = { formula: `IFERROR(X${rowIdx}/F${rowIdx},"")`, result: ping > 0 ? parseFloat((totalCapKw / ping).toFixed(1)) : "" }; // Col AC: (kW/坪)
+        excelRow.getCell(30).value = { formula: `IFERROR(3024/AB${rowIdx},"")`, result: pingPerUsrt || "" }; // Col AD: (坪/USRT)
 
         // 3. 獨立單機/未分組空間之室外機欄位填入 (Col AE ~ Col AO)
         if (!row._inGroup) {
@@ -5910,6 +5926,14 @@ function App() {
           ws.getColumn(colIdx).hidden = true;
         }
       }
+
+      // 🎯 依使用者選擇的顯示單位隱藏對應負荷欄位 (不刪欄以維持公式正常)
+      const showKw = unitOptions?.showKw !== false;
+      const showKcal = unitOptions?.showKcal !== false;
+      const KCAL_COLS = [8, 9, 13, 16, 23, 27, 28, 33]; // H, I, M, P, W, AA, AB, AG
+      const KW_COLS   = [10, 11, 12, 29, 34];           // J, K, L, AC, AH (保留 Q, X)
+      if (!showKcal) KCAL_COLS.forEach(c => { ws.getColumn(c).hidden = true; });
+      if (!showKw)   KW_COLS.forEach(c => { ws.getColumn(c).hidden = true; });
 
       // 🎯 依指示：僅保留「選機」、「設備報價單」和「系統套數」三個分頁顯示，其餘分頁一律隱藏
       const ALLOWED_VISIBLE_SHEETS = new Set(["選機", "選機表", "設備報價單", "系統套數"]);
@@ -6154,6 +6178,8 @@ function App() {
       selectedCount,
       projectName: defaultName === "空白畫布" ? "" : defaultName,
       buildingType: "",
+      showKw: true,
+      showKcal: true,
       saveProjectFile: true,       // 🎯 預設勾選同步儲存專案檔
       saveToIndexedDB: true,       // 🎯 預設勾選存入本機案場庫
       exportScope: (selectedCount > 0 && selectedCount < totalCount) ? 'selected' : 'all'
@@ -6178,7 +6204,7 @@ function App() {
   };
 
   // 🎯 實際執行匯出選機表與報價表之核心邏輯
-  const executeExportExcel = async (targetRows, customCaseName = null) => {
+  const executeExportExcel = async (targetRows, customCaseName = null, unitOptions = { showKw: true, showKcal: true }) => {
     const filteredRows = targetRows || rows.filter(row => row.selected);
 
     if (filteredRows.length === 0) {
@@ -6271,6 +6297,8 @@ function App() {
         })),
         custom_piping_trees: customPipingTrees,
         custom_piping_diagram_images: customPipingDiagramImages,
+        show_kw: unitOptions?.showKw !== false,
+        show_kcal: unitOptions?.showKcal !== false,
         hrv_config: {
           enabled: !!showHrvTab && !hrvState.hasCleared && (hrvState.selectedIndices && hrvState.selectedIndices.length > 0),
           selected_indices: (showHrvTab && !hrvState.hasCleared && hrvState.selectedIndices && hrvState.selectedIndices.length > 0)
@@ -6286,7 +6314,7 @@ function App() {
       // 🎯 若在 Vercel 線上環境，優先採用最新版 ExcelJS 官方底稿引擎瞬發匯出，避免外部代理 502 或超時！
       const isOnlineVercel = typeof window !== 'undefined' && window.location.hostname.includes('vercel.app');
       if (isOnlineVercel) {
-        await exportExcelClientSideFallback(baseCaseName, filteredRows);
+        await exportExcelClientSideFallback(baseCaseName, filteredRows, unitOptions);
         return;
       }
 
@@ -6337,7 +6365,7 @@ function App() {
       toast.success(`🎉 官方底稿填入成功！已成功匯出「${downloadFileName}」（共 ${filteredRows.length} 個空間）。`);
     } catch (error) {
       console.warn("Backend excel export connect timeout, using official template client exporter:", error);
-      await exportExcelClientSideFallback(baseCaseName, filteredRows);
+      await exportExcelClientSideFallback(baseCaseName, filteredRows, unitOptions);
     } finally {
       setExportLoading(false);
     }
@@ -6886,7 +6914,7 @@ function App() {
             borderRadius: '4px',
             fontWeight: 'bold'
           }}>
-            v2.32.0 (2026/12/09)
+            v2.33.0 (2026/12/09)
           </span>
           <span style={{ fontSize: '12px', color: '#64748b' }}>Backend: Connected</span>
         </div>
@@ -7629,6 +7657,15 @@ function App() {
                   } else if (drawToolMode === 'bucket') {
                     handleBucketFillAtPoint(x, y);
                   } else if (drawToolMode === 'pline') {
+                    // 🎯 若已達 3 個頂點以上且點擊位置靠近起始點，直接閉合完成多邊形（免按快捷鍵 C）
+                    if (plinePoints.length >= 3) {
+                      const p0 = plinePoints[0];
+                      const distToStart = Math.hypot(x - p0[0], y - p0[1]);
+                      if (distToStart <= 18) {
+                        handleFinishPline(plinePoints);
+                        return;
+                      }
+                    }
                     setPlinePoints(prev => [...prev, [x, y]]);
                   } else if (doorGapSettings.isPickingDoorPoints) {
                     if (!doorGapSettings.p1) {
@@ -7890,31 +7927,57 @@ function App() {
                         </g>
                       )}
 
-                      {/* 🎯 即時渲染正在繪製的多邊形 PLine (連續紅線、紅頂點與鼠標跟隨紅線) */}
-                      {plinePoints.length > 0 && (
-                        <g key="active_pline">
-                          <polyline
-                            points={plinePoints.map(p => `${p[0]},${p[1]}`).join(' ')}
-                            fill="rgba(239, 68, 68, 0.25)"
-                            stroke="#ef4444"
-                            strokeWidth="3"
-                          />
-                          {/* 鼠標跟隨動態紅線 */}
-                          <line
-                            x1={plinePoints[plinePoints.length - 1][0]}
-                            y1={plinePoints[plinePoints.length - 1][1]}
-                            x2={mousePos[0]}
-                            y2={mousePos[1]}
-                            stroke="#ef4444"
-                            strokeWidth="3"
-                            strokeDasharray="5 3"
-                          />
-                          {plinePoints.map((p, i) => (
-                            <circle key={i} cx={p[0]} cy={p[1]} r="7" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
-                          ))}
-                          <circle cx={mousePos[0]} cy={mousePos[1]} r="6" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
-                        </g>
-                      )}
+                      {/* 🎯 即時渲染正在繪製的多邊形 PLine (連續紅線、紅頂點與鼠標跟隨紅線；靠近起點時亮綠點提示點擊閉合) */}
+                      {plinePoints.length > 0 && (() => {
+                        const p0 = plinePoints[0];
+                        const isSnapToStart = plinePoints.length >= 3 && Math.hypot(mousePos[0] - p0[0], mousePos[1] - p0[1]) <= 18;
+                        const targetEnd = isSnapToStart ? p0 : mousePos;
+                        return (
+                          <g key="active_pline">
+                            <polyline
+                              points={plinePoints.map(p => `${p[0]},${p[1]}`).join(' ')}
+                              fill="rgba(239, 68, 68, 0.25)"
+                              stroke="#ef4444"
+                              strokeWidth="3"
+                            />
+                            {/* 鼠標跟隨動態線（吸附起點時變亮綠色） */}
+                            <line
+                              x1={plinePoints[plinePoints.length - 1][0]}
+                              y1={plinePoints[plinePoints.length - 1][1]}
+                              x2={targetEnd[0]}
+                              y2={targetEnd[1]}
+                              stroke={isSnapToStart ? "#22c55e" : "#ef4444"}
+                              strokeWidth={isSnapToStart ? "3.5" : "3"}
+                              strokeDasharray={isSnapToStart ? "none" : "5 3"}
+                            />
+                            {plinePoints.map((p, i) => {
+                              const isStartSnapped = i === 0 && isSnapToStart;
+                              return (
+                                <g key={i}>
+                                  {isStartSnapped && (
+                                    <circle cx={p[0]} cy={p[1]} r="16" fill="rgba(34, 197, 94, 0.28)" stroke="#22c55e" strokeWidth="2.5" />
+                                  )}
+                                  <circle
+                                    cx={p[0]}
+                                    cy={p[1]}
+                                    r={isStartSnapped ? "10" : "7"}
+                                    fill={isStartSnapped ? "#22c55e" : "#ef4444"}
+                                    stroke="#ffffff"
+                                    strokeWidth="2.5"
+                                  />
+                                </g>
+                              );
+                            })}
+                            {isSnapToStart ? (
+                              <text x={p0[0] + 14} y={p0[1] - 10} fill="#4ade80" fontSize="14" fontWeight="bold" stroke="#0f172a" strokeWidth="3" paintOrder="stroke">
+                                🔗 點擊接回起點閉合
+                              </text>
+                            ) : (
+                              <circle cx={mousePos[0]} cy={mousePos[1]} r="6" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
+                            )}
+                          </g>
+                        );
+                      })()}
 
                       {/* 🎯 即時劃出半透明多邊形色塊與空間名稱/面積標章 (選定面積範圍展示) */}
                       {rows && rows.length > 0 && rows.map((row, idx) => {
@@ -10156,13 +10219,10 @@ function App() {
                                 color: '#ffffff',
                                 border: 'none',
                                 borderRadius: '6px',
-                                padding: '6px 14px',
-                                fontSize: '12.5px',
+                                padding: '6px 12px',
+                                fontSize: '12px',
                                 fontWeight: 'bold',
                                 cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px',
                                 boxShadow: '0 2px 6px rgba(2, 132, 199, 0.4)'
                               }}
                             >
@@ -11391,6 +11451,45 @@ function App() {
               </select>
             </div>
 
+            {/* 選機表負荷顯示單位選擇 (可單選或複選) */}
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', fontSize: '12.5px', color: '#f8fafc', marginBottom: '6px', fontWeight: 'bold' }}>
+                📐 選機表顯示單位 <span style={{ color: '#94a3b8', fontWeight: 'normal' }}>(未勾選之單位欄位將自動隱藏)</span>：
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <label style={{
+                  display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
+                  padding: '9px 12px', borderRadius: '8px',
+                  backgroundColor: exportConfirmModal.showKw ? 'rgba(14, 165, 233, 0.15)' : '#1e293b',
+                  border: exportConfirmModal.showKw ? '1.5px solid #38bdf8' : '1px solid #334155',
+                  color: '#f8fafc', fontSize: '13px', fontWeight: 'bold'
+                }}>
+                  <input
+                    type="checkbox"
+                    checked={exportConfirmModal.showKw !== false}
+                    onChange={(e) => setExportConfirmModal(prev => ({ ...prev, showKw: e.target.checked }))}
+                    style={{ width: '16px', height: '16px', accentColor: '#38bdf8', cursor: 'pointer' }}
+                  />
+                  <span>kW（W/㎡、kW/坪、kW）</span>
+                </label>
+                <label style={{
+                  display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
+                  padding: '9px 12px', borderRadius: '8px',
+                  backgroundColor: exportConfirmModal.showKcal ? 'rgba(16, 185, 129, 0.15)' : '#1e293b',
+                  border: exportConfirmModal.showKcal ? '1.5px solid #34d399' : '1px solid #334155',
+                  color: '#f8fafc', fontSize: '13px', fontWeight: 'bold'
+                }}>
+                  <input
+                    type="checkbox"
+                    checked={exportConfirmModal.showKcal !== false}
+                    onChange={(e) => setExportConfirmModal(prev => ({ ...prev, showKcal: e.target.checked }))}
+                    style={{ width: '16px', height: '16px', accentColor: '#34d399', cursor: 'pointer' }}
+                  />
+                  <span>kcal/hr（kcal/hr/坪、kcal/hr）</span>
+                </label>
+              </div>
+            </div>
+
             {/* 匯出範圍選擇 */}
             <div style={{ marginBottom: '16px' }}>
               <label style={{ display: 'block', fontSize: '12.5px', color: '#94a3b8', marginBottom: '6px', fontWeight: 'bold' }}>
@@ -11500,6 +11599,10 @@ function App() {
                   }
                   if (!bldgType) {
                     toast.error("❌ 下載前請務必選擇「建物屬性」！");
+                    return;
+                  }
+                  if (!exportConfirmModal.showKw && !exportConfirmModal.showKcal) {
+                    toast.error("❌ 請至少勾選一種負荷顯示單位（kW 或 kcal/hr）！");
                     return;
                   }
                   const targetRows = exportConfirmModal.exportScope === 'selected'
@@ -11629,7 +11732,10 @@ function App() {
                   if (exportConfirmModal.exportScope === 'all') {
                     setRows(prev => prev.map(r => ({ ...r, selected: true })));
                   }
-                  executeExportExcel(targetRows, projName);
+                  executeExportExcel(targetRows, projName, {
+                    showKw: exportConfirmModal.showKw !== false,
+                    showKcal: exportConfirmModal.showKcal !== false
+                  });
                 }}
                 style={{
                   flex: 2,

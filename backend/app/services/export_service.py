@@ -41,7 +41,7 @@ class ExportService:
         return candidates[0]
 
     @classmethod
-    def generate_excel_report(cls, rooms_data: List[Dict[str, Any]], outdoor_groups: List[Dict[str, Any]] = None, selected_controllers: List[str] = None, custom_piping_trees: Dict[str, Any] = None, custom_piping_diagram_images: Dict[str, str] = None, hrv_config: Dict[str, Any] = None, dcs301_qty: int = 1, dcs301_option: str = None, controller_quantities: Dict[str, int] = None, controller_notes: Dict[str, str] = None) -> io.BytesIO:
+    def generate_excel_report(cls, rooms_data: List[Dict[str, Any]], outdoor_groups: List[Dict[str, Any]] = None, selected_controllers: List[str] = None, custom_piping_trees: Dict[str, Any] = None, custom_piping_diagram_images: Dict[str, str] = None, hrv_config: Dict[str, Any] = None, dcs301_qty: int = 1, dcs301_option: str = None, controller_quantities: Dict[str, int] = None, controller_notes: Dict[str, str] = None, show_kw: bool = True, show_kcal: bool = True) -> io.BytesIO:
         """
         Loads the template Excel sheet '選機表-.xlsx', maps properties,
         and performs vertical cell merging (rowspan) for outdoor unit cards.
@@ -318,13 +318,13 @@ class ExportService:
                 cell_j.number_format = '#,##0.00_ '
 
                 cell_k = ws.cell(row=row_idx, column=settings.LOAD_K_COL)
-                cell_k.value = kw_per_ping
+                cell_k.value = f"=H{row_idx}/860"
                 cell_k.number_format = '0.00'
                 
                 cell_l = ws.cell(row=row_idx, column=settings.LOAD_L_COL)
-                cell_l.value = total_load_kw   # L: 總負荷 kW
+                cell_l.value = f"=K{row_idx}*F{row_idx}"   # L: 總負荷 kW
                 cell_l.number_format = '0.0'
-                ws.cell(row=row_idx, column=settings.LOAD_M_COL).value = total_load_kcal # M: 總負荷 kcal
+                ws.cell(row=row_idx, column=settings.LOAD_M_COL).value = f"=H{row_idx}*F{row_idx}" # M: 總負荷 kcal
                 
                 # 🎯 室內機修正欄位 (N ~ V)
                 ws.cell(row=row_idx, column=14).value = matched_model            # N: 室內機型號
@@ -337,8 +337,8 @@ class ExportService:
                 ws.cell(row=row_idx, column=21).value = indoor_current_a         # U: 單台最大電流 (A)
                 ws.cell(row=row_idx, column=22).value = dimensions               # V: 尺寸 mm (H×W×D)
                 
-                ws.cell(row=row_idx, column=settings.TOTAL_KCAL_W_COL).value = float(qty * cap_kcal)
-                ws.cell(row=row_idx, column=settings.TOTAL_KW_X_COL).value = float(qty * cap_kw)
+                ws.cell(row=row_idx, column=settings.TOTAL_KCAL_W_COL).value = f"=P{row_idx}*O{row_idx}"
+                ws.cell(row=row_idx, column=settings.TOTAL_KW_X_COL).value = f"=Q{row_idx}*O{row_idx}"
                 
                 # 🎯 標稱能力小計 (Col Y, 25)：僅 VRV 有能力指數小計，其餘系統 (RA/SA) 維持 "-"
                 cell_y = ws.cell(row=row_idx, column=settings.SUBTOTAL_NOMINAL_Y_COL)
@@ -360,17 +360,14 @@ class ExportService:
                 else:
                     cell_z.value = "-"
 
-                # 🎯 每坪平均負荷值 (Col AA, 27) (kcal/hr/㎡)
+                # 🎯 每坪平均負荷值 (Col AA ~ AD) 對齊新版選機表公式
                 cell_aa = ws.cell(row=row_idx, column=settings.PER_M2_KCAL_AA_COL)
-                cell_aa.value = f"=AB{row_idx}*0.3025"
+                cell_aa.value = f'=IFERROR(W{row_idx}/E{row_idx},"")'
                 cell_aa.number_format = '0'
 
-                if ping_val > 0:
-                    ws.cell(row=row_idx, column=settings.PER_PING_KCAL_AB_COL).value = int(round(cap_kcal / ping_val, 0))
-                    ws.cell(row=row_idx, column=settings.PER_PING_KW_AC_COL).value = round(cap_kw / ping_val, 1)
-                
-                if (qty * cap_kw) > 0:
-                    ws.cell(row=row_idx, column=settings.PING_PER_USRT_AD_COL).value = round(ping_val / ((qty * cap_kw) / 3.516), 1)
+                ws.cell(row=row_idx, column=settings.PER_PING_KCAL_AB_COL).value = f'=IFERROR(W{row_idx}/F{row_idx},"")'
+                ws.cell(row=row_idx, column=settings.PER_PING_KW_AC_COL).value = f'=IFERROR(X{row_idx}/F{row_idx},"")'
+                ws.cell(row=row_idx, column=settings.PING_PER_USRT_AD_COL).value = f'=IFERROR(3024/AB{row_idx},"")'
 
                 # 🎯 單機/未分組空間之室外機欄位直接填入 (AE ~ AO)
                 if not room.get("_in_group", False):
@@ -636,6 +633,16 @@ class ExportService:
                         break
                 if not has_val:
                     ws.column_dimensions[col_letter].hidden = True
+
+            # 🎯 依使用者選擇的顯示單位隱藏對應負荷欄位 (不刪欄以維持公式正常)
+            kcal_cols = [8, 9, 13, 16, 23, 27, 28, 33]  # H, I, M, P, W, AA, AB, AG
+            kw_cols = [10, 11, 12, 29, 34]              # J, K, L, AC, AH (保留 Q, X)
+            if not show_kcal:
+                for c_idx in kcal_cols:
+                    ws.column_dimensions[get_column_letter(c_idx)].hidden = True
+            if not show_kw:
+                for c_idx in kw_cols:
+                    ws.column_dimensions[get_column_letter(c_idx)].hidden = True
 
             # 🎯 匯出的選機表分頁僅保留"選機"、"設備報價單"和"系統套數"即可，其餘的選積分頁請隱藏
             allowed_visible_titles = {"選機", "選機表", "設備報價單", "系統套數"}

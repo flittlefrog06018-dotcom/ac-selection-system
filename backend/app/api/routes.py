@@ -130,6 +130,8 @@ class ExportRequest(BaseModel):
     custom_piping_trees: Optional[Dict[str, Any]] = None
     custom_piping_diagram_images: Optional[Dict[str, str]] = None
     hrv_config: Optional[Dict[str, Any]] = None
+    show_kw: Optional[bool] = True
+    show_kcal: Optional[bool] = True
 
 class OCRSpaceNameRequest(BaseModel):
     image_base64: str
@@ -683,7 +685,9 @@ async def export_excel(payload: ExportRequest, request: Request):
             dcs301_qty=payload.dcs301_qty,
             dcs301_option=payload.dcs301_option,
             controller_quantities=payload.controller_quantities,
-            controller_notes=payload.controller_notes
+            controller_notes=payload.controller_notes,
+            show_kw=True if payload.show_kw is None else bool(payload.show_kw),
+            show_kcal=True if payload.show_kcal is None else bool(payload.show_kcal)
         )
 
         raw_case_name = payload.filename.strip() if payload.filename else ""
