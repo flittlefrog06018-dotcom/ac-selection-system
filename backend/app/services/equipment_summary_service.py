@@ -738,7 +738,7 @@ class EquipmentSummaryService:
                 equip_items.append({
                     "item_code": f"A-{item_counter_a}",
                     "sys_cat": disp_sys,
-                    "name": f"{disp_sys} ({pair_name})",
+                    "name": f"{pair_name}",
                     "qty": total_sets,
                     "unit": "組",
                     "unit_price": combo_price,
@@ -759,7 +759,7 @@ class EquipmentSummaryService:
                     equip_items.append({
                         "item_code": f"A-{item_counter_a}",
                         "sys_cat": disp_sys,
-                        "name": f"{disp_sys}室外機 ({out_m})",
+                        "name": f"室外機 ({out_m})",
                         "qty": out_q,
                         "unit": "台",
                         "unit_price": out_price,
@@ -782,11 +782,11 @@ class EquipmentSummaryService:
                     equip_items.append({
                         "item_code": f"A-{item_counter_a}",
                         "sys_cat": disp_sys,
-                        "name": f"{disp_sys}室內機 ({im})",
+                        "name": f"室內機 ({im})",
                         "qty": iq,
                         "unit": "台",
                         "unit_price": in_price,
-                        "notes": "室內機單機",
+                        "notes": "",
                         "is_outdoor": False,
                         "model": im,
                         "cap_kw": in_info.get("cap_kw")
@@ -939,11 +939,11 @@ class EquipmentSummaryService:
                 rec_price = db_srv.get_wireless_price(rec_m)
                 accessory_items.append({
                     "cat": "控制配件",
-                    "name": f"Daikin Mobile Controller APP 智慧遠端控制卡 ({rec_m})",
+                    "name": f"APP 智慧遠端轉接卡 ({rec_m})",
                     "qty": rec_q,
                     "unit": "個",
                     "unit_price": rec_price,
-                    "notes": "智慧手機雲端遠端開關與定時"
+                    "notes": ""
                 })
 
             for pb_m, pb_q in p_board_counts.items():
@@ -1020,7 +1020,7 @@ class EquipmentSummaryService:
 
                 # 🎯 計算集中控制器數量與備註 (DCS301BA61 支援拆顆與共用線控雙方案)
                 c_qty = 1
-                c_notes = f"大金原廠{dev_prefix}【{c_info['note']}】"
+                c_notes = "" if is_lingli_dev else f"大金原廠{dev_prefix}【{c_info['note']}】"
 
                 if controller_quantities and ctrl_m in controller_quantities:
                     try:

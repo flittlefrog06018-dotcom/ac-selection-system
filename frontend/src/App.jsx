@@ -4599,7 +4599,7 @@ function App() {
 
           equipItems.push({
             sys_cat: dispSys,
-            name: `${dispSys} (${pairName})`,
+            name: `${pairName}`,
             qty: totalSets,
             unit: "組",
             unit_price: outPrice,
@@ -4612,7 +4612,7 @@ function App() {
             const outCap = outObj?.cap_kw || (OUTDOOR_UNITS_DB.find(m => m.model === outM)?.cap_kw) || 0;
             equipItems.push({
               sys_cat: dispSys,
-              name: `${dispSys}室外機 (${outM})`,
+              name: `室外機 (${outM})`,
               model: outM,
               is_outdoor: true,
               cap_kw: outCap,
@@ -4634,14 +4634,14 @@ function App() {
             const inCap = inObj?.cap_kw || lookupModelCapKw(inModel) || 0;
             equipItems.push({
               sys_cat: dispSys,
-              name: `${dispSys}室內機 (${inModel})`,
+              name: `室內機 (${inModel})`,
               model: inModel,
               is_outdoor: false,
               cap_kw: inCap,
               qty: inQty,
               unit: "台",
               unit_price: inPrice,
-              notes: "室內機單機",
+              notes: "",
             });
           });
         }
@@ -4760,11 +4760,11 @@ function App() {
         Object.entries(appReceiverCounts).forEach(([recM, recQ]) => {
           accessoryItems.push({
             cat: "控制配件",
-            name: `Daikin Mobile Controller APP 智慧遠端控制卡 (${recM})`,
+            name: `APP 智慧遠端轉接卡 (${recM})`,
             qty: recQ,
             unit: "個",
             unit_price: ACCESSORY_PRICE_MAP[recM] || 1600,
-            notes: "智慧手機雲端遠端開關與定時",
+            notes: "",
           });
         });
 
@@ -4878,7 +4878,7 @@ function App() {
                 qty: 1,
                 unit: "台",
                 unit_price: item.price || null,
-                notes: `大金原廠伶俐智能管理【${item.tier}】`,
+                notes: "",
               });
             }
           });
