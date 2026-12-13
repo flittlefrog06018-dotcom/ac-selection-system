@@ -1273,8 +1273,19 @@ function App() {
   // 🎯 空間拖曳排序 UI State 與 Handlers (取消箭頭，改為直接拖曳)
   const [draggedRowIndex, setDraggedRowIndex] = useState(null);
   const [dragOverRowIndex, setDragOverRowIndex] = useState(null);
+  const [isRowDragBlocked, setIsRowDragBlocked] = useState(false);
+  const rowDragBlockedRef = useRef(false);
+
+  const isRowInteractiveTarget = (target) => {
+    if (!target || typeof target.closest !== 'function') return false;
+    return Boolean(target.closest('input, textarea, select, button, label, [data-no-row-drag="true"]'));
+  };
 
   const handleRowDragStart = (e, index) => {
+    if (rowDragBlockedRef.current || isRowInteractiveTarget(e.target)) {
+      e.preventDefault();
+      return;
+    }
     setDraggedRowIndex(index);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', index.toString());
@@ -1288,6 +1299,36 @@ function App() {
     }
   };
 
+  const [outdoorHistory, setOutdoorHistory] = useState([]);
+
+  const pushOutdoorHistorySnapshot = (snapshotRows, snapshotGroups, snapshotCustomFlag, label = '室外機變更') => {
+    const safeRows = (snapshotRows || rows).map(r => ({ ...r }));
+    const safeGroups = (snapshotGroups || outdoorGroups).map(g => ({
+      ...g,
+      space_indices: Array.isArray(g.space_indices) ? [...g.space_indices] : [],
+      color: g.color ? { ...g.color } : g.color
+    }));
+    setOutdoorHistory(prev => [
+      ...prev.slice(-24),
+      {
+        rows: safeRows,
+        outdoorGroups: safeGroups,
+        userHasCustomGroups: snapshotCustomFlag !== undefined ? snapshotCustomFlag : userHasCustomGroups,
+        label
+      }
+    ]);
+  };
+
+  const handleUndoOutdoorGrouping = () => {
+    if (outdoorHistory.length === 0) return;
+    const lastSnap = outdoorHistory[outdoorHistory.length - 1];
+    setOutdoorHistory(prev => prev.slice(0, -1));
+    setUserHasCustomGroups(lastSnap.userHasCustomGroups);
+    setOutdoorGroups(lastSnap.outdoorGroups);
+    setRows(lastSnap.rows);
+    toast.info(`↩️ 已回復上一步（撤銷：${lastSnap.label}）`);
+  };
+
   const handleRowDrop = (e, targetIndex) => {
     e.preventDefault();
     if (draggedRowIndex === null || draggedRowIndex === targetIndex) {
@@ -1296,23 +1337,26 @@ function App() {
       return;
     }
 
+    if (currentStep === 4) {
+      pushOutdoorHistorySnapshot(rows, outdoorGroups, userHasCustomGroups, '調整空間排序');
+    }
+
     const newRows = [...rows];
     const [movedRow] = newRows.splice(draggedRowIndex, 1);
     newRows.splice(targetIndex, 0, movedRow);
 
-    // 🎯 依照新的空間排序，重新連動分組與室外機型號配置
-    if (fastSystem && fastSeries) {
-      const { updatedRows, groups } = autoGroupAllRows(newRows, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
-      setRows(updatedRows);
-      setOutdoorGroups(groups);
-    } else if (outdoorGroups.length > 0) {
-      // 保持現有分組對應，更新 space_indices
+    // 🎯 依照新的空間排序更新資料：若已有室外機分組或使用者曾手動合併，嚴格保留原分組與已選室外機，僅同步更新索引
+    if (outdoorGroups.length > 0 || userHasCustomGroups) {
       const updatedGroups = outdoorGroups.map(g => {
         const newIndices = newRows.map((r, idx) => r.outdoorGroupId === g.id ? idx : null).filter(i => i !== null);
         return { ...g, space_indices: newIndices };
       });
       setRows(newRows);
       setOutdoorGroups(updatedGroups);
+    } else if (fastSystem && fastSeries) {
+      const { updatedRows, groups } = autoGroupAllRows(newRows, fastSystem, fastSeries, fastOutdoorType, fastOutdoorPower, fastUnitType);
+      setRows(updatedRows);
+      setOutdoorGroups(groups);
     } else {
       setRows(newRows);
     }
@@ -1776,27 +1820,27 @@ function App() {
       const maxAllowedCapIndex = (maxSingleOutdoor.cap_index || 1500.0) * 1.16;
 
       if (totalIndoorIndex > maxAllowedCapIndex && vrvIndices.length >= 2) {
-        // 拆分成兩套平衡 VRV 系統
-        const halfTarget = totalIndoorIndex / 2.0;
-        let runningSum = 0;
-        let splitIdx = 1;
-        let minDiff = Infinity;
+        // 🎯 動態多組自動分配：依空間順序累加室內機容量，每組控制在單機最大連結上限內即自動切分下一套 VRV 系統
+        const subChunks = [];
+        let currentChunk = [];
+        let currentChunkIndexSum = 0;
 
-        for (let k = 1; k < vrvIndices.length; k++) {
-          runningSum += (lookupIndoorCapIndex(finalRows[vrvIndices[k - 1]].best_match_model) * (finalRows[vrvIndices[k - 1]].unit_count || 1));
-          const diff = Math.abs(runningSum - halfTarget);
-          if (diff < minDiff) {
-            minDiff = diff;
-            splitIdx = k;
+        vrvIndices.forEach((idx) => {
+          const spaceIdxVal = lookupIndoorCapIndex(finalRows[idx].best_match_model) * (finalRows[idx].unit_count || 1);
+          if (currentChunk.length > 0 && (currentChunkIndexSum + spaceIdxVal) > maxAllowedCapIndex) {
+            subChunks.push(currentChunk);
+            currentChunk = [idx];
+            currentChunkIndexSum = spaceIdxVal;
+          } else {
+            currentChunk.push(idx);
+            currentChunkIndexSum += spaceIdxVal;
           }
+        });
+        if (currentChunk.length > 0) {
+          subChunks.push(currentChunk);
         }
 
-        const subChunks = [
-          vrvIndices.slice(0, splitIdx),
-          vrvIndices.slice(splitIdx)
-        ];
-
-        subChunks.forEach((chunk, cIdx) => {
+        subChunks.forEach((chunk) => {
           let chunkIndexSum = 0;
           chunk.forEach(idx => {
             chunkIndexSum += (lookupIndoorCapIndex(finalRows[idx].best_match_model) * (finalRows[idx].unit_count || 1));
@@ -1805,6 +1849,9 @@ function App() {
           const matchedOutdoor = sortedCandidates.find(m => {
             const outCapIdx = m.cap_index || (m.cap_kw * 10);
             return ((chunkIndexSum / outCapIdx) * 100.0) <= 115.0;
+          }) || sortedCandidates.find(m => {
+            const outCapIdx = m.cap_index || (m.cap_kw * 10);
+            return ((chunkIndexSum / outCapIdx) * 100.0) <= 130.0;
           }) || sortedCandidates[sortedCandidates.length - 1] || maxSingleOutdoor;
 
           const groupNum = newGroups.length + 1;
@@ -1907,8 +1954,8 @@ function App() {
       // 檢查是否所有或部分 VRV 空間尚未被納入群組
       const hasUngroupedVRV = rows.some(r => (r.system_type === 'VRV' || (!r.system_type && fastSystem === 'VRV')) && (!r.outdoorGroupId || !outdoorGroups.some(g => g.id === r.outdoorGroupId)));
 
-      // 若使用者已經手動拆分群組且群組數量 > 1，則僅針對各個別群組動態更新配對的室外機型號，不重置合併為全場單一系統
-      if (userHasCustomGroups && outdoorGroups.length > 1 && !hasUngroupedVRV) {
+      // 若使用者已經手動合併／設定群組，保留所有已建立群組並僅同步更新現有群組的室外機型號，絕不重置覆蓋
+      if (userHasCustomGroups && outdoorGroups.length > 0) {
         const activeSys = fastSystem;
         const activeSeries = fastSeries || '';
         const activeOutType = fastOutdoorType || (activeSys === 'VRV' ? '冷暖上吹型' : '側吹單風扇');
@@ -2287,6 +2334,9 @@ function App() {
       return;
     }
 
+    // 🎯 記錄回上一步快照（合併前狀態）
+    pushOutdoorHistorySnapshot(currentRows, outdoorGroups, userHasCustomGroups, '共用室外機合併');
+
     // 🎯 記錄這批勾選空間在拆分前原本所屬的舊群組 ID
     const affectedOldGroupIds = new Set();
     selectedIndices.forEach(idx => {
@@ -2372,6 +2422,9 @@ function App() {
       return;
     }
 
+    // 🎯 記錄回上一步快照（指定型號合併前狀態）
+    pushOutdoorHistorySnapshot(currentRows, outdoorGroups, userHasCustomGroups, '指定室外機合併');
+
     // 🎯 記錄這批勾選空間在拆分前原本所屬的舊群組 ID
     const affectedOldGroupIds = new Set();
     selectedIndices.forEach(idx => {
@@ -2431,6 +2484,7 @@ function App() {
   };
 
   const handleResetAutoGrouping = () => {
+    pushOutdoorHistorySnapshot(rows, outdoorGroups, userHasCustomGroups, '重置自訂群組');
     setUserHasCustomGroups(false);
     setOutdoorGroups([]);
     setRows(prev => prev.map(r => ({ ...r, outdoorGroupId: null, selected: false })));
@@ -2442,6 +2496,8 @@ function App() {
     const currentRows = rowsRef.current || rows;
     const row = currentRows[rowIdx];
     if (!row || !row.outdoorGroupId) return;
+
+    pushOutdoorHistorySnapshot(currentRows, outdoorGroups, userHasCustomGroups, '移出室外機群組');
 
     const oldGId = row.outdoorGroupId;
     const singleKw = parseFloat(row.cap_kw || lookupModelCapKw(row.best_match_model)) || 0;
@@ -2507,6 +2563,7 @@ function App() {
 
   // 🎯 頂部室外機電源切換（具備智慧型式協同，確保使用者選定任何選項皆能成功切換）
   const handleFastOutdoorPowerChange = (newPower) => {
+    pushOutdoorHistorySnapshot(rows, outdoorGroups, userHasCustomGroups, '切換室外機電源');
     let effectiveType = fastOutdoorType;
     // 智慧協同：若切換為 380V，但當前型式為側吹單風扇（單風扇無 380V 機型），自動協同切換為冷暖上吹型
     if (newPower.includes('380V') && effectiveType === '側吹單風扇') {
@@ -3322,6 +3379,19 @@ function App() {
     }
   };
 
+  // ↩️ 回到上一步：撤銷上一個 PLine 頂點或最新框選的空間區塊 (工具列按鈕與 Z 鍵共用)
+  const canUndoDrawStep = (drawToolMode === 'pline' && plinePoints.length > 0) || rows.length > 0;
+  const handleUndoLastDrawStep = () => {
+    if (drawToolMode === 'pline' && plinePoints.length > 0) {
+      setPlinePoints(prev => prev.slice(0, -1));
+      toast.info("↩️ 回到上一步：已撤銷上一個 PLine 頂點");
+    } else if (rows.length > 0) {
+      const last = rows[rows.length - 1];
+      setRows(prev => prev.slice(0, -1));
+      toast.info(`↩️ 回到上一步：已撤銷空間區塊【${last.space_name || '最新空間'}】`);
+    }
+  };
+
   // 🎯 鍵盤快捷鍵處置 (遵照 Python 原型腳本: 'c' 閉合多邊形, 'd' 撤銷, 'm' 切換模式)
   React.useEffect(() => {
     const handleKeyDown = (e) => {
@@ -3337,14 +3407,7 @@ function App() {
       } else if (key === 'z') {
         // 🎯 [Z 鍵] 回到上一步 (撤銷最後一個 PLine 節點或撤銷最新劃定空間)
         e.preventDefault();
-        if (drawToolMode === 'pline' && plinePoints.length > 0) {
-          setPlinePoints(prev => prev.slice(0, -1));
-          toast.info("↩️ [Z 鍵] 回到上一步：已撤銷上一個 PLine 頂點");
-        } else if (rows.length > 0) {
-          const last = rows[rows.length - 1];
-          setRows(prev => prev.slice(0, -1));
-          toast.info(`↩️ [Z 鍵] 回到上一步：已撤銷空間區塊【${last.space_name || '最新空間'}】`);
-        }
+        handleUndoLastDrawStep();
       } else if (key === 'x') {
         // 🎯 [X 鍵] 快速切換模式 (循環切換: 🪣 填滿空間 -> 🟩 矩形拉框 -> 🔺 多邊形 PLine)
         e.preventDefault();
@@ -5161,6 +5224,14 @@ function App() {
         c.fill = fillSection;
         c.border = borderTotal;
       }
+
+      // 🎯 設備報價單最下方備註（型號與費用說明）
+      const noteRow = currRow + 2;
+      const quoteNoteCell = wsQuote.getCell(noteRow, 2);
+      quoteNoteCell.value = "備註：【型號與費用】型號以大金現行規格為準；本表僅供設備配置與參考牌價估算，不含安裝工程、銅管、電源配線、風管及裝潢配合費用。";
+      quoteNoteCell.font = { name: "微軟正黑體", size: 10, color: { argb: "FF334155" } };
+      quoteNoteCell.alignment = { horizontal: "left", vertical: "middle", wrapText: false };
+      wsQuote.getRow(noteRow).height = 20;
     } catch (e) {
       console.warn("buildClientSideQuotationSheet failed:", e);
     }
@@ -5523,6 +5594,12 @@ function App() {
 
       const ws = wb.getWorksheet("選機") || wb.worksheets[0] || wb.addWorksheet("選機表");
       const startRow = 9;
+
+      // 🎯 表頭第 5、6 列自動填入工程名稱與製表日期 (YYYY/MM/DD)
+      ws.getCell("A5").value = `工程名稱：${baseCaseName || '規劃案'}`;
+      const nowDate = new Date();
+      const dateStr = `${nowDate.getFullYear()}/${String(nowDate.getMonth() + 1).padStart(2, '0')}/${String(nowDate.getDate()).padStart(2, '0')}`;
+      ws.getCell("A6").value = `製表日期：${dateStr}`;
 
       // 1. 平鋪渲染資料列 (僅渲染當前已勾選之空間，絕不重複)
       const flatRowsToRender = [...filteredRows];
@@ -5904,6 +5981,149 @@ function App() {
         const extraCount = templateCapacity - flatRowsToRender.length;
         ws.spliceRows(startRow + flatRowsToRender.length, extraCount);
       }
+
+      // 🎯 於「選機」分頁最下方新增精簡備註與依選定系統動態帶出之管長/高度差限制
+      const collectPipingLimits = () => {
+        const limits = [];
+        const addUnique = (txt) => { if (!limits.includes(txt)) limits.push(txt); };
+        const allOutModels = new Set();
+        const allInModels = new Set();
+        let hasRaSmall = false;
+        let hasRaLarge = false;
+        let hasVrv = false;
+        let hasSaRz = false;
+        let hasSaRkf = false;
+        const multi34Models = new Set();
+
+        groupSpans.forEach((sp) => {
+          const om = String(sp.outdoor_model || '').trim().toUpperCase();
+          if (om && om !== '-') allOutModels.add(om);
+          if (String(sp.system_type || '').toUpperCase().includes('VRV')) hasVrv = true;
+        });
+
+        flatRowsToRender.forEach((r) => {
+          const sys = String(r.system_type || fastSystem || '').toUpperCase();
+          const ser = String(r.series || fastSeries || '').toUpperCase();
+          const im = String(r.best_match_model || '').trim().toUpperCase();
+          const om = String(r.outdoor_model || '').trim().toUpperCase();
+          if (im && im !== '-') allInModels.add(im);
+          if (om && om !== '-') allOutModels.add(om);
+
+          const isMultiRow = ser.includes('MULTI') || /^[2345]MX[MP]/.test(om);
+          if (sys === 'VRV' || im.startsWith('FX') || om.startsWith('RXY') || om.startsWith('RXQ')) {
+            hasVrv = true;
+          } else if (sys === 'SA' || om.startsWith('RZAC') || om.startsWith('RZF') || om.startsWith('RKF') || im.startsWith('FAA')) {
+            if (om.startsWith('RKF') || im.startsWith('FAA')) {
+              hasSaRkf = true;
+            } else {
+              hasSaRz = true;
+            }
+          } else if (sys === 'RA' && !isMultiRow) {
+            const capMatch = (om || im).match(/(\d{2,3})/);
+            const capNum = capMatch ? parseInt(capMatch[1], 10) : 0;
+            if ([22, 28, 36].includes(capNum)) hasRaSmall = true;
+            else if (capNum >= 41 && capNum <= 90) hasRaLarge = true;
+          }
+        });
+
+        if (hasRaSmall) addUnique('RA 1對1 (22/28/36級)：最大管長 20m、最大高度差 15m');
+        if (hasRaLarge) addUnique('RA 1對1 (41~90級)：最大管長 30m、最大高度差 20m');
+
+        allOutModels.forEach((om) => {
+          if (om.startsWith('2MXM56')) {
+            addUnique('家用 Multi (2MXM56YVLT)：總管長≤30m、單一房間≤20m、最大高度差 15m(內外機)/7.5m(內機間)');
+          } else if (om.startsWith('2MXM75')) {
+            addUnique('家用 Multi (2MXM75YVLT)：總管長≤50m、單一房間≤25m、最大高度差 15m(內外機)/7.5m(內機間)');
+          } else if (om.startsWith('3MXM90')) {
+            multi34Models.add('3MXM90YVLT');
+          } else if (om.startsWith('4MXM110')) {
+            multi34Models.add('4MXM110YVLT');
+          } else if (om.startsWith('2MXP50')) {
+            addUnique('Super Multi (2MXP50ZVLT)：總管長≤30m、單一房間≤25m、最大高度差 15m(內外機)/7.5m(內機間)');
+          } else if (om.startsWith('2MXP85')) {
+            addUnique('Super Multi (2MXP85ZVLT)：總管長≤50m、單一房間≤25m、最大高度差 15m(內外機)/7.5m(內機間)');
+          }
+        });
+        if (multi34Models.size > 0) {
+          addUnique(`家用 Multi (${Array.from(multi34Models).join('/')})：總管長≤70m、單一房間≤25m、最大高度差 15m(內外機)/7.5m(內機間)`);
+        }
+
+        if (hasSaRz) addUnique('SA 商用 (RZAC/RZF)：最大管長 50m、最大高度差 30m');
+        if (hasSaRkf) addUnique('SA 商用 (RKF/FAA)：最大管長 30m、最大高度差 20m');
+
+        // 🎯 VRV 各系列精準配管長度與高低差限制 + 漏電斷路器規格判定
+        let hasVrvSpecific = false;
+        let hasVrvSideBlow = false;
+        let hasVrvTopBlow = false;
+
+        allOutModels.forEach((om) => {
+          if (om.startsWith('RXYCQ4')) {
+            hasVrvSpecific = true; hasVrvSideBlow = true;
+            addUnique('VRV 側吹單風扇 (RXYCQ-BVLT/AVET 4HP)：實際管長≤50m(等效65m)、總管長≤250m、首分歧頭至最遠內機≤40m；高低差 內外機≤30m／內機間≤10m');
+          } else if (om.startsWith('RXYCQ')) {
+            hasVrvSpecific = true; hasVrvSideBlow = true;
+            addUnique('VRV 側吹單風扇 (RXYCQ-BVLT/AVET 5-6HP)：實際管長≤70m(等效90m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤30m／內機間≤15m');
+          } else if (om.startsWith('RSUYQ')) {
+            hasVrvSpecific = true; hasVrvSideBlow = true;
+            addUnique('VRV 側吹單風扇 (RSUYQ-AVT 4-6HP)：實際管長≤120m(等效150m，>90m須用自動填充冷媒)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m');
+          } else if (om.startsWith('RXYMQ') && om.includes('ARYLT')) {
+            hasVrvSpecific = true; hasVrvSideBlow = true;
+            addUnique('VRV 側吹雙風扇 (RXYMQ-ARYLT 10-12HP)：實際管長≤120m(等效150m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m');
+          } else if (om.startsWith('RXYMQ') && om.includes('TTLT')) {
+            hasVrvSpecific = true; hasVrvSideBlow = true;
+            addUnique('VRV 側吹雙風扇 (RXYMQ-TTLT 8/10HP)：實際管長≤100m(等效130m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m');
+          } else if (om.startsWith('RXYMQ6')) {
+            hasVrvSpecific = true; hasVrvSideBlow = true;
+            addUnique('VRV 側吹雙風扇 (RXYMQ-TYLT/TVET 6HP)：實際管長≤150m(等效175m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m');
+          } else if (om.startsWith('RXYMQ')) {
+            hasVrvSpecific = true; hasVrvSideBlow = true;
+            addUnique('VRV 側吹雙風扇 (RXYMQ-TYLT 8/10HP)：實際管長≤100m(等效130m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m');
+          } else if (om.startsWith('RXYQ') || om.startsWith('RXQ')) {
+            hasVrvSpecific = true; hasVrvTopBlow = true;
+            addUnique('VRV 上吹冷暖/冷專型 (RXYQ/RXQ-AYLT)：實際管長≤165m(等效190m)、總管長≤1000m、首分歧頭至最遠內機≤90m(40m內無特殊規定)、外機分歧頭至最遠外機≤10m(等效13m)；高低差 內外機≤90m(>50m須加大主液管徑)／內機間≤30m／外機間≤5m');
+          }
+        });
+
+        if (hasVrv && !hasVrvSpecific) {
+          addUnique('VRV 系統：冷媒管徑與分歧頭(Refnet)依標準管長概估，實際施工須符合原廠最大管長與高低差規範');
+        }
+        return { limits, hasVrvSideBlow, hasVrvTopBlow };
+      };
+
+      const { limits: pipingLimits, hasVrvSideBlow, hasVrvTopBlow } = collectPipingLimits();
+      const remarkLines = [
+        { text: '備註說明：', bold: true, color: 'FF0F172A' },
+        { text: '1. 【概估性質】本表係依圖面比例與面積自動試算之初步建議，僅供前期規劃參考，實際配置須以現場丈量及專業覆核為準。' },
+        { text: '2. 【環境負荷】冷房負荷以標準空間估算；若有西曬、頂樓未隔熱、挑高(>3.2m)、開放式廚房或高發熱設備，請另行覆核加碼。' },
+      ];
+      if (pipingLimits.length === 1) {
+        remarkLines.push({ text: `3. 【管長與高低差限制】${pipingLimits[0]}；施工須符合原廠配管與排水規範。` });
+      } else if (pipingLimits.length > 1) {
+        remarkLines.push({ text: '3. 【管長與高低差限制】實際施工須符合原廠配管與排水規範，本案選用機種限制如下：' });
+        pipingLimits.forEach((lim) => remarkLines.push({ text: `   • ${lim}` }));
+      } else {
+        remarkLines.push({ text: '3. 【管長與高低差限制】實際施工須符合大金原廠最大管長、高低落差及排水坡度規範。' });
+      }
+
+      const elcbNotes = [];
+      if (hasVrvSideBlow) elcbNotes.push('VRV 側吹單/雙風扇須搭配 100mA 漏電斷路器（高速型）');
+      if (hasVrvTopBlow) elcbNotes.push('VRV 上吹冷暖/冷專型須搭配 200mA 漏電斷路器（高速型）');
+      const powerNoteSuffix = elcbNotes.length > 0 ? `；${elcbNotes.join('；')}。` : '。';
+      remarkLines.push(
+        { text: `4. 【電源與控制】室外機電源規格及控制架構（APP／集控／伶俐智控與轉接基板），請於下單前與現場電力及弱電條件核對${powerNoteSuffix}` }
+      );
+
+      let noteRowCursor = startRow + flatRowsToRender.length + 1;
+      remarkLines.forEach((item) => {
+        const rObj = ws.getRow(noteRowCursor);
+        const c = rObj.getCell(4); // Col D (室名欄，永不隱藏且自動向右延展不截斷)
+        c.value = item.text;
+        c.font = { name: '微軟正黑體', size: 10, bold: Boolean(item.bold), color: { argb: item.color || 'FF334155' } };
+        c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: false };
+        rObj.height = 18;
+        rObj.commit();
+        noteRowCursor++;
+      });
 
       // 🎯 1. 建立分頁【設備報價單】 (取消項次B欄位，APP/集控配件精確對應，支援全熱換氣設備)
       buildClientSideQuotationSheet(wb, flatRowsToRender, groupSpans, fastSystem, fastSeries, fastControlMode, hrvState);
@@ -6914,7 +7134,7 @@ function App() {
             borderRadius: '4px',
             fontWeight: 'bold'
           }}>
-            v2.33.0 (2026/12/09)
+            v2.34.0 (2026/12/13)
           </span>
           <span style={{ fontSize: '12px', color: '#64748b' }}>Backend: Connected</span>
         </div>
@@ -7398,6 +7618,31 @@ function App() {
                       ✅ 閉合 (按C)
                     </button>
                   )}
+
+                  {/* ↩️ 回上一步 (Undo：撤銷上一個 PLine 頂點或剛框選的空間) */}
+                  <button
+                    type="button"
+                    onClick={handleUndoLastDrawStep}
+                    disabled={!canUndoDrawStep}
+                    style={{
+                      backgroundColor: canUndoDrawStep ? '#1e293b' : '#1e293b',
+                      color: canUndoDrawStep ? '#fbbf24' : '#64748b',
+                      border: canUndoDrawStep ? '1px solid #d97706' : '1px solid #334155',
+                      padding: tbPadding,
+                      borderRadius: tbRadius,
+                      cursor: canUndoDrawStep ? 'pointer' : 'not-allowed',
+                      opacity: canUndoDrawStep ? 1 : 0.5,
+                      fontSize: tbFontSize,
+                      fontWeight: 'bold',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="回到上一步：撤銷上一個 PLine 頂點或剛框選的空間 (快捷鍵 Z)"
+                  >
+                    ↩️ 回上一步
+                  </button>
 
                   {/* 5.🧹 重置 */}
                   <button
@@ -8620,6 +8865,34 @@ function App() {
                       </button>
                     )}
 
+                    {/* ↩️ 室外機合併回上一步按鈕 (置於共用室外機右手邊，支援連續回復最多 25 步) */}
+                    {currentStep === 4 && (
+                      <button
+                        type="button"
+                        onClick={handleUndoOutdoorGrouping}
+                        disabled={outdoorHistory.length === 0}
+                        title={outdoorHistory.length > 0 ? `回復上一步室外機設定（可連續回復 ${outdoorHistory.length} 步）` : '尚無可回復的室外機合併紀錄'}
+                        style={{
+                          backgroundColor: '#1e293b',
+                          color: outdoorHistory.length > 0 ? '#fbbf24' : '#64748b',
+                          border: outdoorHistory.length > 0 ? '1px solid #d97706' : '1px solid #334155',
+                          padding: '4px 12px',
+                          borderRadius: '6px',
+                          fontSize: '12.5px',
+                          fontWeight: 'bold',
+                          cursor: outdoorHistory.length > 0 ? 'pointer' : 'not-allowed',
+                          opacity: outdoorHistory.length > 0 ? 1 : 0.5,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          transition: 'all 0.2s ease'
+                        }}
+                      >
+                        <span>↩️</span>
+                        <span>回上一步{outdoorHistory.length > 0 ? ` (${outdoorHistory.length})` : ''}</span>
+                      </button>
+                    )}
+
                     {/* 🎯 操作按鈕區 */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexWrap: 'wrap' }}>
                       {/* 🎯 第2步負荷估算完成後前往第3步 */}
@@ -8817,18 +9090,26 @@ function App() {
                 <div
                   className="table-scroll-container"
                   onContextMenu={(e) => handleTableContextMenu(e, null)}
-                  style={{
-                    flex: currentStep === 5 ? 'none' : 1,
-                    maxHeight: currentStep === 5 ? '115px' : 'none',
-                    minHeight: 0,
-                    overflowX: 'auto',
-                    overflowY: 'auto',
-                    borderRadius: '8px',
-                    border: '1px solid #334155',
-                    backgroundColor: '#0b1329',
-                    position: 'relative',
-                    marginBottom: currentStep === 5 ? '6px' : 0
-                  }}
+                  style={(() => {
+                    const hasControlSubPanel = currentStep === 5 && (
+                      selectedControlModes.includes('集控') ||
+                      fastControlMode.includes('集控') ||
+                      selectedControlModes.includes('伶俐') ||
+                      fastControlMode.includes('伶俐')
+                    );
+                    return {
+                      flex: hasControlSubPanel ? 'none' : 1,
+                      maxHeight: hasControlSubPanel ? '125px' : 'none',
+                      minHeight: 0,
+                      overflowX: 'auto',
+                      overflowY: 'auto',
+                      borderRadius: '8px',
+                      border: '1px solid #334155',
+                      backgroundColor: '#0b1329',
+                      position: 'relative',
+                      marginBottom: hasControlSubPanel ? '6px' : 0
+                    };
+                  })()}
                 >
                   <table style={styles.table}>
                     <thead>
@@ -9006,17 +9287,36 @@ function App() {
                               'rgba(249, 115, 22, 0.32)': '#331a0c',
                               'rgba(168, 85, 247, 0.32)': '#28143b',
                             };
-                            const solidRowBg = (gCard && gCard.color) ? (SOLID_GROUP_BGS[gCard.color.bg] || '#111e38') : (index % 2 === 1 ? '#0f172a' : '#0b1329');
+                            const effectiveSys = row.system_type || fastSystem || gCard?.system_type || 'VRV';
+                            const SYSTEM_VISUAL_STYLES = {
+                              VRV: { bg: 'rgba(59, 130, 246, 0.16)', solidBg: '#10203e', border: '#3b82f6' },
+                              RA: { bg: 'rgba(16, 185, 129, 0.14)', solidBg: '#0c2922', border: '#10b981' },
+                              SA: { bg: 'rgba(245, 158, 11, 0.14)', solidBg: '#2b200d', border: '#f59e0b' },
+                            };
+                            const sysVisual = SYSTEM_VISUAL_STYLES[effectiveSys] || SYSTEM_VISUAL_STYLES.VRV;
+                            const rowAccentBorder = (gCard && gCard.color?.border) ? gCard.color.border : sysVisual.border;
+                            const solidRowBg = (gCard && gCard.color) ? (SOLID_GROUP_BGS[gCard.color.bg] || '#111e38') : sysVisual.solidBg;
                             const rowColorStyle = (gCard && gCard.color) ? {
-                              backgroundColor: gCard.color.bg || 'transparent',
-                              borderLeft: `4px solid ${gCard.color.border || '#3b82f6'}`
-                            } : {};
+                              backgroundColor: gCard.color.bg || sysVisual.bg,
+                              borderLeft: `4px solid ${rowAccentBorder}`
+                            } : {
+                              backgroundColor: sysVisual.bg,
+                              borderLeft: `4px solid ${rowAccentBorder}`
+                            };
                             const isVRV = (row.system_type === 'VRV' || (!row.system_type && fastSystem === 'VRV') || gCard?.system_type === 'VRV' || isFallbackVrv);
 
                             return (
                               <tr
                                 key={index}
-                                draggable={true}
+                                draggable={!isRowDragBlocked}
+                                onMouseDownCapture={(e) => {
+                                  const blocked = isRowInteractiveTarget(e.target);
+                                  rowDragBlockedRef.current = blocked;
+                                  e.currentTarget.draggable = !blocked;
+                                  if (isRowDragBlocked !== blocked) {
+                                    setIsRowDragBlocked(blocked);
+                                  }
+                                }}
                                 onDragStart={(e) => handleRowDragStart(e, index)}
                                 onDragOver={(e) => handleRowDragOver(e, index)}
                                 onDrop={(e) => handleRowDrop(e, index)}
@@ -9031,15 +9331,16 @@ function App() {
                                 }}
                                 title="💡 提示：按滑鼠右鍵可選擇「🎯 套用至已勾選空間」或「🔗 併入同一台室外機」！按住 ⋮⋮ 可拖曳排序！"
                                 style={{
-                                  opacity: draggedRowIndex === index ? 0.35 : (row.selected ? 1 : (gCard ? 0.9 : 0.45)),
+                                  opacity: draggedRowIndex === index ? 0.35 : 1,
                                   borderTop: dragOverRowIndex === index ? '3px solid #38bdf8' : undefined,
                                   backgroundColor: dragOverRowIndex === index ? 'rgba(56, 189, 248, 0.15)' : (rowColorStyle.backgroundColor || 'transparent'),
+                                  boxShadow: row.selected ? 'inset 0 0 0 1px rgba(56, 189, 248, 0.45)' : undefined,
                                   transition: 'all 0.2s ease',
                                   cursor: 'grab',
                                   ...rowColorStyle
                                 }}
                               >
-                                <td style={{ ...styles.td, position: 'sticky', left: 0, zIndex: 15, backgroundColor: solidRowBg, width: '34px', minWidth: '34px', maxWidth: '34px', padding: '6px 2px', textAlign: 'center' }}>
+                                <td style={{ ...styles.td, position: 'sticky', left: 0, zIndex: 15, backgroundColor: solidRowBg, borderLeft: `4px solid ${rowAccentBorder}`, width: '34px', minWidth: '34px', maxWidth: '34px', padding: '6px 2px', textAlign: 'center' }}>
                                   <input
                                     type="checkbox"
                                     checked={row.selected}
@@ -9075,6 +9376,10 @@ function App() {
                                       type="text"
                                       value={row.space_name || ''}
                                       onChange={(e) => handleCellChange(index, 'space_name', e.target.value)}
+                                      onDragStart={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                      }}
                                       placeholder="空間名稱"
                                       style={{
                                         backgroundColor: '#0f172a',
@@ -9085,9 +9390,9 @@ function App() {
                                         fontSize: '12.5px',
                                         fontWeight: 'bold',
                                         width: currentStep === 1 ? '98px' : '96px',
-                                        boxSizing: 'border-box'
+                                        boxSizing: 'border-box',
+                                        cursor: 'text'
                                       }}
-                                      disabled={!row.selected && !row.outdoorGroupId}
                                       title="可自由編輯空間名稱"
                                     />
                                     {currentStep === 1 && (

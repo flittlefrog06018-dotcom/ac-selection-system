@@ -41,7 +41,7 @@ class ExportService:
         return candidates[0]
 
     @classmethod
-    def generate_excel_report(cls, rooms_data: List[Dict[str, Any]], outdoor_groups: List[Dict[str, Any]] = None, selected_controllers: List[str] = None, custom_piping_trees: Dict[str, Any] = None, custom_piping_diagram_images: Dict[str, str] = None, hrv_config: Dict[str, Any] = None, dcs301_qty: int = 1, dcs301_option: str = None, controller_quantities: Dict[str, int] = None, controller_notes: Dict[str, str] = None, show_kw: bool = True, show_kcal: bool = True) -> io.BytesIO:
+    def generate_excel_report(cls, rooms_data: List[Dict[str, Any]], outdoor_groups: List[Dict[str, Any]] = None, selected_controllers: List[str] = None, custom_piping_trees: Dict[str, Any] = None, custom_piping_diagram_images: Dict[str, str] = None, hrv_config: Dict[str, Any] = None, dcs301_qty: int = 1, dcs301_option: str = None, controller_quantities: Dict[str, int] = None, controller_notes: Dict[str, str] = None, show_kw: bool = True, show_kcal: bool = True, project_name: str = "") -> io.BytesIO:
         """
         Loads the template Excel sheet '選機表-.xlsx', maps properties,
         and performs vertical cell merging (rowspan) for outdoor unit cards.
@@ -55,6 +55,12 @@ class ExportService:
         try:
             wb = openpyxl.load_workbook(template_path)
             ws = wb.active
+
+            # 🎯 表頭第 5、6 列自動填入工程名稱與製表日期 (YYYY/MM/DD)
+            ws["A5"].value = f"工程名稱：{project_name or '規劃案'}"
+            from datetime import datetime, timezone, timedelta
+            tw_now = datetime.now(timezone(timedelta(hours=8)))
+            ws["A6"].value = f"製表日期：{tw_now.strftime('%Y/%m/%d')}"
             
             from openpyxl.styles import Alignment
             align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -588,6 +594,158 @@ class ExportService:
                     if e_r > s_r:
                         ws.merge_cells(start_row=s_r, end_row=e_r, start_column=col_c, end_column=col_c)
                     ws.cell(row=s_r, column=col_c).alignment = align_center
+
+            # 🎯 於「選機」分頁最下方新增精簡備註與依選定系統動態帶出之管長/高度差限制
+            import re
+            from openpyxl.styles import Font as NoteFont
+
+            piping_limits = []
+            def _add_lim(txt: str):
+                if txt not in piping_limits:
+                    piping_limits.append(txt)
+
+            all_out_models = set()
+            has_ra_small = False
+            has_ra_large = False
+            has_vrv = False
+            has_sa_rz = False
+            has_sa_rkf = False
+            multi_34_models = set()
+
+            for sp in group_spans:
+                om = str(sp.get("outdoor_model") or "").strip().upper()
+                if om and om != "-":
+                    all_out_models.add(om)
+                if "VRV" in str(sp.get("system_type") or "").upper():
+                    has_vrv = True
+
+            for r in flat_rows_to_render:
+                sys_t = str(r.get("system_type") or "").upper()
+                ser_t = str(r.get("series") or "").upper()
+                im = str(r.get("best_match_model") or "").strip().upper()
+                om = str(r.get("outdoor_model") or "").strip().upper()
+                if om and om != "-":
+                    all_out_models.add(om)
+
+                is_multi_row = ("MULTI" in ser_t) or bool(re.match(r"^[2345]MX[MP]", om))
+                if sys_t == "VRV" or im.startswith("FX") or om.startswith("RXY") or om.startswith("RXQ"):
+                    has_vrv = True
+                elif sys_t == "SA" or om.startswith("RZAC") or om.startswith("RZF") or om.startswith("RKF") or im.startswith("FAA"):
+                    if om.startswith("RKF") or im.startswith("FAA"):
+                        has_sa_rkf = True
+                    else:
+                        has_sa_rz = True
+                elif sys_t == "RA" and not is_multi_row:
+                    m_cap = re.search(r"(\d{2,3})", om or im)
+                    cap_num = int(m_cap.group(1)) if m_cap else 0
+                    if cap_num in (22, 28, 36):
+                        has_ra_small = True
+                    elif 41 <= cap_num <= 90:
+                        has_ra_large = True
+
+            if has_ra_small:
+                _add_lim("RA 1對1 (22/28/36級)：最大管長 20m、最大高度差 15m")
+            if has_ra_large:
+                _add_lim("RA 1對1 (41~90級)：最大管長 30m、最大高度差 20m")
+
+            for om in sorted(all_out_models):
+                if om.startswith("2MXM56"):
+                    _add_lim("家用 Multi (2MXM56YVLT)：總管長≤30m、單一房間≤20m、最大高度差 15m(內外機)/7.5m(內機間)")
+                elif om.startswith("2MXM75"):
+                    _add_lim("家用 Multi (2MXM75YVLT)：總管長≤50m、單一房間≤25m、最大高度差 15m(內外機)/7.5m(內機間)")
+                elif om.startswith("3MXM90"):
+                    multi_34_models.add("3MXM90YVLT")
+                elif om.startswith("4MXM110"):
+                    multi_34_models.add("4MXM110YVLT")
+                elif om.startswith("2MXP50"):
+                    _add_lim("Super Multi (2MXP50ZVLT)：總管長≤30m、單一房間≤25m、最大高度差 15m(內外機)/7.5m(內機間)")
+                elif om.startswith("2MXP85"):
+                    _add_lim("Super Multi (2MXP85ZVLT)：總管長≤50m、單一房間≤25m、最大高度差 15m(內外機)/7.5m(內機間)")
+
+            if multi_34_models:
+                _add_lim(f"家用 Multi ({'/'.join(sorted(multi_34_models))})：總管長≤70m、單一房間≤25m、最大高度差 15m(內外機)/7.5m(內機間)")
+
+            if has_sa_rz:
+                _add_lim("SA 商用 (RZAC/RZF)：最大管長 50m、最大高度差 30m")
+            if has_sa_rkf:
+                _add_lim("SA 商用 (RKF/FAA)：最大管長 30m、最大高度差 20m")
+
+            # 🎯 VRV 各系列精準配管長度與高低差限制 + 漏電斷路器規格判定
+            has_vrv_specific = False
+            has_vrv_side_blow = False
+            has_vrv_top_blow = False
+
+            for om in sorted(all_out_models):
+                if om.startswith("RXYCQ4"):
+                    has_vrv_specific = True
+                    has_vrv_side_blow = True
+                    _add_lim("VRV 側吹單風扇 (RXYCQ-BVLT/AVET 4HP)：實際管長≤50m(等效65m)、總管長≤250m、首分歧頭至最遠內機≤40m；高低差 內外機≤30m／內機間≤10m")
+                elif om.startswith("RXYCQ"):
+                    has_vrv_specific = True
+                    has_vrv_side_blow = True
+                    _add_lim("VRV 側吹單風扇 (RXYCQ-BVLT/AVET 5-6HP)：實際管長≤70m(等效90m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤30m／內機間≤15m")
+                elif om.startswith("RSUYQ"):
+                    has_vrv_specific = True
+                    has_vrv_side_blow = True
+                    _add_lim("VRV 側吹單風扇 (RSUYQ-AVT 4-6HP)：實際管長≤120m(等效150m，>90m須用自動填充冷媒)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m")
+                elif om.startswith("RXYMQ") and "ARYLT" in om:
+                    has_vrv_specific = True
+                    has_vrv_side_blow = True
+                    _add_lim("VRV 側吹雙風扇 (RXYMQ-ARYLT 10-12HP)：實際管長≤120m(等效150m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m")
+                elif om.startswith("RXYMQ") and "TTLT" in om:
+                    has_vrv_specific = True
+                    has_vrv_side_blow = True
+                    _add_lim("VRV 側吹雙風扇 (RXYMQ-TTLT 8/10HP)：實際管長≤100m(等效130m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m")
+                elif om.startswith("RXYMQ6"):
+                    has_vrv_specific = True
+                    has_vrv_side_blow = True
+                    _add_lim("VRV 側吹雙風扇 (RXYMQ-TYLT/TVET 6HP)：實際管長≤150m(等效175m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m")
+                elif om.startswith("RXYMQ"):
+                    has_vrv_specific = True
+                    has_vrv_side_blow = True
+                    _add_lim("VRV 側吹雙風扇 (RXYMQ-TYLT 8/10HP)：實際管長≤100m(等效130m)、總管長≤300m、首分歧頭至最遠內機≤40m；高低差 內外機≤50m(上)/40m(下)／內機間≤15m")
+                elif om.startswith("RXYQ") or om.startswith("RXQ"):
+                    has_vrv_specific = True
+                    has_vrv_top_blow = True
+                    _add_lim("VRV 上吹冷暖/冷專型 (RXYQ/RXQ-AYLT)：實際管長≤165m(等效190m)、總管長≤1000m、首分歧頭至最遠內機≤90m(40m內無特殊規定)、外機分歧頭至最遠外機≤10m(等效13m)；高低差 內外機≤90m(>50m須加大主液管徑)／內機間≤30m／外機間≤5m")
+
+            if has_vrv and not has_vrv_specific:
+                _add_lim("VRV 系統：冷媒管徑與分歧頭(Refnet)依標準管長概估，實際施工須符合原廠最大管長與高低差規範")
+
+            remark_lines = [
+                ("備註說明：", True, "0F172A"),
+                ("1. 【概估性質】本表係依圖面比例與面積自動試算之初步建議，僅供前期規劃參考，實際配置須以現場丈量及專業覆核為準。", False, "334155"),
+                ("2. 【環境負荷】冷房負荷以標準空間估算；若有西曬、頂樓未隔熱、挑高(>3.2m)、開放式廚房或高發熱設備，請另行覆核加碼。", False, "334155"),
+            ]
+            if len(piping_limits) == 1:
+                remark_lines.append((f"3. 【管長與高低差限制】{piping_limits[0]}；施工須符合原廠配管與排水規範。", False, "334155"))
+            elif len(piping_limits) > 1:
+                remark_lines.append(("3. 【管長與高低差限制】實際施工須符合原廠配管與排水規範，本案選用機種限制如下：", False, "334155"))
+                for lim in piping_limits:
+                    remark_lines.append((f"   • {lim}", False, "334155"))
+            else:
+                remark_lines.append(("3. 【管長與高低差限制】實際施工須符合大金原廠最大管長、高低落差及排水坡度規範。", False, "334155"))
+
+            elcb_notes = []
+            if has_vrv_side_blow:
+                elcb_notes.append("VRV 側吹單/雙風扇須搭配 100mA 漏電斷路器（高速型）")
+            if has_vrv_top_blow:
+                elcb_notes.append("VRV 上吹冷暖/冷專型須搭配 200mA 漏電斷路器（高速型）")
+            power_note_suffix = f"；{'；'.join(elcb_notes)}。" if elcb_notes else "。"
+
+            remark_lines.append(
+                (f"4. 【電源與控制】室外機電源規格及控制架構（APP／集控／伶俐智控與轉接基板），請於下單前與現場電力及弱電條件核對{power_note_suffix}", False, "334155")
+            )
+
+            note_row_cursor = start_row + len(flat_rows_to_render) + 1
+            align_note = Alignment(horizontal="left", vertical="center", wrap_text=False)
+            for txt, is_bold, hex_col in remark_lines:
+                c_note = ws.cell(row=note_row_cursor, column=4)
+                c_note.value = txt
+                c_note.font = NoteFont(name="微軟正黑體", size=10, bold=is_bold, color=hex_col)
+                c_note.alignment = align_note
+                ws.row_dimensions[note_row_cursor].height = 18
+                note_row_cursor += 1
 
             # 🎯 整合設備統計總表、系統套數樹狀拓撲、D3-NET 分析分頁 (獨立模組化調用)
             try:

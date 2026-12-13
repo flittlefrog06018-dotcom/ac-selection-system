@@ -675,6 +675,12 @@ async def export_excel(payload: ExportRequest, request: Request):
                 if not r.get("control_mode") or r.get("control_mode") == "無":
                     r["control_mode"] = payload.control_mode
 
+        raw_case_name = payload.filename.strip() if payload.filename else ""
+        if raw_case_name:
+            case_name = os.path.splitext(os.path.basename(raw_case_name))[0]
+        else:
+            case_name = "規劃案"
+
         output = ExportService.generate_excel_report(
             raw_rooms_data,
             payload.outdoor_groups,
@@ -687,14 +693,9 @@ async def export_excel(payload: ExportRequest, request: Request):
             controller_quantities=payload.controller_quantities,
             controller_notes=payload.controller_notes,
             show_kw=True if payload.show_kw is None else bool(payload.show_kw),
-            show_kcal=True if payload.show_kcal is None else bool(payload.show_kcal)
+            show_kcal=True if payload.show_kcal is None else bool(payload.show_kcal),
+            project_name=case_name
         )
-
-        raw_case_name = payload.filename.strip() if payload.filename else ""
-        if raw_case_name:
-            case_name = os.path.splitext(os.path.basename(raw_case_name))[0]
-        else:
-            case_name = "規劃案"
 
         excel_download_name = f"選機表-{case_name}.xlsx"
 

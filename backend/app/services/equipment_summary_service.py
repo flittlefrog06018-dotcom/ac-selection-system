@@ -1352,6 +1352,17 @@ class EquipmentSummaryService:
             c.fill = fill_section
             c.border = border_total
 
+        # 🎯 設備報價單最下方備註（型號與費用說明）
+        note_row = curr_row + 2
+        c_quote_note = ws_quote.cell(
+            row=note_row,
+            column=2,
+            value="備註：【型號與費用】型號以大金現行規格為準；本表僅供設備配置與參考牌價估算，不含安裝工程、銅管、電源配線、風管及裝潢配合費用。"
+        )
+        c_quote_note.font = Font(name="微軟正黑體", size=10, color="334155")
+        c_quote_note.alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
+        ws_quote.row_dimensions[note_row].height = 20
+
         ws_quote.column_dimensions['A'].width = 4
         ws_quote.column_dimensions['B'].width = 16
         ws_quote.column_dimensions['C'].width = 38
