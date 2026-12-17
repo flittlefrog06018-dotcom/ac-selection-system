@@ -1186,6 +1186,11 @@ function App() {
     buildingType: '',            // 🎯 強制填寫：建物屬性 (9類)
     showKw: true,                // 🎯 負荷顯示單位：kW (W/㎡, kW/坪, kW)
     showKcal: true,              // 🎯 負荷顯示單位：kcal/hr
+    showNominal: false,          // 🎯 進階規格欄位（預設不勾）：標稱能力/小計 (R, Y, AI)
+    showPower: false,            // 🎯 進階規格欄位（預設不勾）：電源 (S, AL)
+    showPowerConsumption: false, // 🎯 進階規格欄位（預設不勾）：耗電量/小計 (T, Z, AK)
+    showMaxCurrent: false,       // 🎯 進階規格欄位（預設不勾）：最大電流/MCA/MFA (U, AM, AN)
+    showDimensions: false,       // 🎯 進階規格欄位（預設不勾）：尺寸 mm (V, AO)
     saveProjectFile: true,       // 🎯 預設勾選：同步儲存/下載 .daikin 專案檔
     saveToIndexedDB: true,       // 🎯 預設勾選：儲存至本機案場庫
     exportScope: 'all'           // 'all' | 'selected'
@@ -4586,16 +4591,16 @@ function App() {
       wsQuote.views = [{ showGridLines: true }];
 
       // 設定欄寬 (B欄開始：系統類別, 設備項目與型號, 數量, 單位, 參考單價, 金額合計, 備註說明)
-      const colWidths = [4, 16, 42, 10, 10, 18, 20, 28];
+      const colWidths = [4, 18, 44, 11, 11, 19, 21, 30];
       colWidths.forEach((w, idx) => {
         wsQuote.getColumn(idx + 1).width = w;
       });
 
-      const fontHeader = { name: "微軟正黑體", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
-      const fontData = { name: "微軟正黑體", size: 10 };
-      const fontBold = { name: "微軟正黑體", size: 10, bold: true };
-      const fontTitle = { name: "微軟正黑體", size: 14, bold: true, color: { argb: "FF0F172A" } };
-      const fontSection = { name: "微軟正黑體", size: 11, bold: true, color: { argb: "FF0369A1" } };
+      const fontHeader = { name: "微軟正黑體", size: 12, bold: true, color: { argb: "FFFFFFFF" } };
+      const fontData = { name: "微軟正黑體", size: 12 };
+      const fontBold = { name: "微軟正黑體", size: 12, bold: true };
+      const fontTitle = { name: "微軟正黑體", size: 12, bold: true, color: { argb: "FF0F172A" } };
+      const fontSection = { name: "微軟正黑體", size: 12, bold: true, color: { argb: "FF0369A1" } };
       const fontTotal = { name: "微軟正黑體", size: 12, bold: true, color: { argb: "FF0369A1" } };
 
       const fillHeader = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
@@ -5225,13 +5230,14 @@ function App() {
         c.border = borderTotal;
       }
 
-      // 🎯 設備報價單最下方備註（型號與費用說明）
+      // 🎯 設備報價單最下方備註（合併 B~H 欄，12 號字，避免撐寬 B 欄）
       const noteRow = currRow + 2;
+      wsQuote.mergeCells(noteRow, 2, noteRow, 8);
       const quoteNoteCell = wsQuote.getCell(noteRow, 2);
       quoteNoteCell.value = "備註：【型號與費用】型號以大金現行規格為準；本表僅供設備配置與參考牌價估算，不含安裝工程、銅管、電源配線、風管及裝潢配合費用。";
-      quoteNoteCell.font = { name: "微軟正黑體", size: 10, color: { argb: "FF334155" } };
-      quoteNoteCell.alignment = { horizontal: "left", vertical: "middle", wrapText: false };
-      wsQuote.getRow(noteRow).height = 20;
+      quoteNoteCell.font = { name: "微軟正黑體", size: 12, color: { argb: "FF334155" } };
+      quoteNoteCell.alignment = { horizontal: "left", vertical: "middle", wrapText: true };
+      wsQuote.getRow(noteRow).height = 26;
     } catch (e) {
       console.warn("buildClientSideQuotationSheet failed:", e);
     }
@@ -6118,9 +6124,9 @@ function App() {
         const rObj = ws.getRow(noteRowCursor);
         const c = rObj.getCell(4); // Col D (室名欄，永不隱藏且自動向右延展不截斷)
         c.value = item.text;
-        c.font = { name: '微軟正黑體', size: 10, bold: Boolean(item.bold), color: { argb: item.color || 'FF334155' } };
+        c.font = { name: '微軟正黑體', size: 12, bold: Boolean(item.bold), color: { argb: item.color || 'FF334155' } };
         c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: false };
-        rObj.height = 18;
+        rObj.height = 22;
         rObj.commit();
         noteRowCursor++;
       });
@@ -6154,6 +6160,18 @@ function App() {
       const KW_COLS   = [10, 11, 12, 29, 34];           // J, K, L, AC, AH (保留 Q, X)
       if (!showKcal) KCAL_COLS.forEach(c => { ws.getColumn(c).hidden = true; });
       if (!showKw)   KW_COLS.forEach(c => { ws.getColumn(c).hidden = true; });
+
+      // 🎯 依使用者勾選的「進階規格欄位」同步隱藏室內機與室外機對應欄位 (不刪欄以維持公式正常)
+      const SPEC_HIDE_GROUPS = [
+        [!unitOptions?.showNominal, [18, 25, 35]],               // R, Y, AI (標稱能力/小計)
+        [!unitOptions?.showPower, [19, 38]],                     // S, AL (供應電源)
+        [!unitOptions?.showPowerConsumption, [20, 26, 37]],      // T, Z, AK (耗電量/小計)
+        [!unitOptions?.showMaxCurrent, [21, 39, 40]],            // U, AM, AN (最大電流/MCA/MFA)
+        [!unitOptions?.showDimensions, [22, 41]],                // V, AO (尺寸 mm)
+      ];
+      SPEC_HIDE_GROUPS.forEach(([shouldHide, cols]) => {
+        if (shouldHide) cols.forEach(c => { ws.getColumn(c).hidden = true; });
+      });
 
       // 🎯 依指示：僅保留「選機」、「設備報價單」和「系統套數」三個分頁顯示，其餘分頁一律隱藏
       const ALLOWED_VISIBLE_SHEETS = new Set(["選機", "選機表", "設備報價單", "系統套數"]);
@@ -6400,6 +6418,11 @@ function App() {
       buildingType: "",
       showKw: true,
       showKcal: true,
+      showNominal: false,
+      showPower: false,
+      showPowerConsumption: false,
+      showMaxCurrent: false,
+      showDimensions: false,
       saveProjectFile: true,       // 🎯 預設勾選同步儲存專案檔
       saveToIndexedDB: true,       // 🎯 預設勾選存入本機案場庫
       exportScope: (selectedCount > 0 && selectedCount < totalCount) ? 'selected' : 'all'
@@ -6519,6 +6542,11 @@ function App() {
         custom_piping_diagram_images: customPipingDiagramImages,
         show_kw: unitOptions?.showKw !== false,
         show_kcal: unitOptions?.showKcal !== false,
+        show_nominal: Boolean(unitOptions?.showNominal),
+        show_power: Boolean(unitOptions?.showPower),
+        show_power_consumption: Boolean(unitOptions?.showPowerConsumption),
+        show_max_current: Boolean(unitOptions?.showMaxCurrent),
+        show_dimensions: Boolean(unitOptions?.showDimensions),
         hrv_config: {
           enabled: !!showHrvTab && !hrvState.hasCleared && (hrvState.selectedIndices && hrvState.selectedIndices.length > 0),
           selected_indices: (showHrvTab && !hrvState.hasCleared && hrvState.selectedIndices && hrvState.selectedIndices.length > 0)
@@ -7134,7 +7162,7 @@ function App() {
             borderRadius: '4px',
             fontWeight: 'bold'
           }}>
-            v2.34.0 (2026/12/13)
+            v2.35.0 (2026/12/17)
           </span>
           <span style={{ fontSize: '12px', color: '#64748b' }}>Backend: Connected</span>
         </div>
@@ -9334,7 +9362,6 @@ function App() {
                                   opacity: draggedRowIndex === index ? 0.35 : 1,
                                   borderTop: dragOverRowIndex === index ? '3px solid #38bdf8' : undefined,
                                   backgroundColor: dragOverRowIndex === index ? 'rgba(56, 189, 248, 0.15)' : (rowColorStyle.backgroundColor || 'transparent'),
-                                  boxShadow: row.selected ? 'inset 0 0 0 1px rgba(56, 189, 248, 0.45)' : undefined,
                                   transition: 'all 0.2s ease',
                                   cursor: 'grab',
                                   ...rowColorStyle
@@ -11795,6 +11822,64 @@ function App() {
               </div>
             </div>
 
+            {/* 選機表進階規格欄位顯示選擇（內機＋外機同步，預設全不勾） */}
+            <div style={{ marginBottom: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                <label style={{ fontSize: '12.5px', color: '#f8fafc', fontWeight: 'bold' }}>
+                  📋 選機表進階規格欄位 <span style={{ color: '#94a3b8', fontWeight: 'normal' }}>(內外機同步，未勾選即隱藏)</span>：
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allOn = exportConfirmModal.showNominal && exportConfirmModal.showPower && exportConfirmModal.showPowerConsumption && exportConfirmModal.showMaxCurrent && exportConfirmModal.showDimensions;
+                    setExportConfirmModal(prev => ({
+                      ...prev,
+                      showNominal: !allOn,
+                      showPower: !allOn,
+                      showPowerConsumption: !allOn,
+                      showMaxCurrent: !allOn,
+                      showDimensions: !allOn
+                    }));
+                  }}
+                  style={{
+                    background: 'none', border: 'none', color: '#38bdf8', fontSize: '12px',
+                    cursor: 'pointer', fontWeight: 'bold', padding: '0 4px'
+                  }}
+                >
+                  {(exportConfirmModal.showNominal && exportConfirmModal.showPower && exportConfirmModal.showPowerConsumption && exportConfirmModal.showMaxCurrent && exportConfirmModal.showDimensions) ? '全取消' : '全選'}
+                </button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                {[
+                  { key: 'showNominal', label: '標稱能力' },
+                  { key: 'showPower', label: '電源' },
+                  { key: 'showPowerConsumption', label: '耗電量 (kW)' },
+                  { key: 'showMaxCurrent', label: '最大電流 (A)' },
+                  { key: 'showDimensions', label: '尺寸 (mm)' }
+                ].map(item => (
+                  <label
+                    key={item.key}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer',
+                      padding: '7px 10px', borderRadius: '7px',
+                      backgroundColor: exportConfirmModal[item.key] ? 'rgba(56, 189, 248, 0.15)' : '#1e293b',
+                      border: exportConfirmModal[item.key] ? '1.5px solid #38bdf8' : '1px solid #334155',
+                      color: exportConfirmModal[item.key] ? '#f8fafc' : '#cbd5e1',
+                      fontSize: '12.5px', fontWeight: 'bold'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(exportConfirmModal[item.key])}
+                      onChange={(e) => setExportConfirmModal(prev => ({ ...prev, [item.key]: e.target.checked }))}
+                      style={{ width: '15px', height: '15px', accentColor: '#38bdf8', cursor: 'pointer' }}
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
             {/* 匯出範圍選擇 */}
             <div style={{ marginBottom: '16px' }}>
               <label style={{ display: 'block', fontSize: '12.5px', color: '#94a3b8', marginBottom: '6px', fontWeight: 'bold' }}>
@@ -12039,7 +12124,12 @@ function App() {
                   }
                   executeExportExcel(targetRows, projName, {
                     showKw: exportConfirmModal.showKw !== false,
-                    showKcal: exportConfirmModal.showKcal !== false
+                    showKcal: exportConfirmModal.showKcal !== false,
+                    showNominal: Boolean(exportConfirmModal.showNominal),
+                    showPower: Boolean(exportConfirmModal.showPower),
+                    showPowerConsumption: Boolean(exportConfirmModal.showPowerConsumption),
+                    showMaxCurrent: Boolean(exportConfirmModal.showMaxCurrent),
+                    showDimensions: Boolean(exportConfirmModal.showDimensions)
                   });
                 }}
                 style={{

@@ -41,7 +41,7 @@ class ExportService:
         return candidates[0]
 
     @classmethod
-    def generate_excel_report(cls, rooms_data: List[Dict[str, Any]], outdoor_groups: List[Dict[str, Any]] = None, selected_controllers: List[str] = None, custom_piping_trees: Dict[str, Any] = None, custom_piping_diagram_images: Dict[str, str] = None, hrv_config: Dict[str, Any] = None, dcs301_qty: int = 1, dcs301_option: str = None, controller_quantities: Dict[str, int] = None, controller_notes: Dict[str, str] = None, show_kw: bool = True, show_kcal: bool = True, project_name: str = "") -> io.BytesIO:
+    def generate_excel_report(cls, rooms_data: List[Dict[str, Any]], outdoor_groups: List[Dict[str, Any]] = None, selected_controllers: List[str] = None, custom_piping_trees: Dict[str, Any] = None, custom_piping_diagram_images: Dict[str, str] = None, hrv_config: Dict[str, Any] = None, dcs301_qty: int = 1, dcs301_option: str = None, controller_quantities: Dict[str, int] = None, controller_notes: Dict[str, str] = None, show_kw: bool = True, show_kcal: bool = True, show_nominal: bool = False, show_power: bool = False, show_power_consumption: bool = False, show_max_current: bool = False, show_dimensions: bool = False, project_name: str = "") -> io.BytesIO:
         """
         Loads the template Excel sheet '選機表-.xlsx', maps properties,
         and performs vertical cell merging (rowspan) for outdoor unit cards.
@@ -742,9 +742,9 @@ class ExportService:
             for txt, is_bold, hex_col in remark_lines:
                 c_note = ws.cell(row=note_row_cursor, column=4)
                 c_note.value = txt
-                c_note.font = NoteFont(name="微軟正黑體", size=10, bold=is_bold, color=hex_col)
+                c_note.font = NoteFont(name="微軟正黑體", size=12, bold=is_bold, color=hex_col)
                 c_note.alignment = align_note
-                ws.row_dimensions[note_row_cursor].height = 18
+                ws.row_dimensions[note_row_cursor].height = 22
                 note_row_cursor += 1
 
             # 🎯 整合設備統計總表、系統套數樹狀拓撲、D3-NET 分析分頁 (獨立模組化調用)
@@ -801,6 +801,19 @@ class ExportService:
             if not show_kw:
                 for c_idx in kw_cols:
                     ws.column_dimensions[get_column_letter(c_idx)].hidden = True
+
+            # 🎯 依使用者勾選的「進階規格欄位」同步隱藏室內機與室外機對應欄位 (不刪欄以維持公式正常)
+            spec_hide_groups = [
+                (not show_nominal, [18, 25, 35]),               # R, Y, AI (標稱能力/小計)
+                (not show_power, [19, 38]),                     # S, AL (供應電源)
+                (not show_power_consumption, [20, 26, 37]),     # T, Z, AK (耗電量/小計)
+                (not show_max_current, [21, 39, 40]),           # U, AM, AN (最大電流/MCA/MFA)
+                (not show_dimensions, [22, 41]),                # V, AO (尺寸 mm)
+            ]
+            for should_hide, col_list in spec_hide_groups:
+                if should_hide:
+                    for c_idx in col_list:
+                        ws.column_dimensions[get_column_letter(c_idx)].hidden = True
 
             # 🎯 匯出的選機表分頁僅保留"選機"、"設備報價單"和"系統套數"即可，其餘的選積分頁請隱藏
             allowed_visible_titles = {"選機", "選機表", "設備報價單", "系統套數"}

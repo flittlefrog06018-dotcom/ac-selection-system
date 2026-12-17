@@ -642,30 +642,40 @@ class EquipmentSummaryService:
             if col_idx in [3, 6]:
                 cell.alignment = align_center
 
-        # 自動調整欄寬 (自適應中文與英文)
+        # 自動調整欄寬 (自適應中文與英文；略過跨欄合併儲存格如標題與表尾備註，避免撐寬 B 欄)
         for ws in [ws_quote, ws1, ws2, ws3]:
             ws.column_dimensions['A'].width = 3
+            multi_col_merged_coords = set()
+            for mr in ws.merged_cells.ranges:
+                if mr.max_col > mr.min_col:
+                    for r_m in range(mr.min_row, mr.max_row + 1):
+                        for c_m in range(mr.min_col, mr.max_col + 1):
+                            multi_col_merged_coords.add((r_m, c_m))
             for col in ws.columns:
                 col_letter = get_column_letter(col[0].column)
                 if col_letter == 'A':
                     continue
                 max_len = 0
                 for cell in col:
+                    if (cell.row, cell.column) in multi_col_merged_coords:
+                        continue
                     if cell.value:
                         val_str = str(cell.value)
-                        # 中文字符權重 2.2，英數字 1.1
-                        length = sum(2.2 if '\u4e00' <= char <= '\u9fff' else 1.1 for char in val_str)
+                        # 中文字符權重 2.4 (配合 12pt 字體)，英數字 1.2
+                        length = sum(2.4 if '\u4e00' <= char <= '\u9fff' else 1.2 for char in val_str)
                         if length > max_len:
                             max_len = length
-                ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
+                ws.column_dimensions[col_letter].width = max(max_len + 4, 14)
+        # 確保設備報價單 B 欄(系統類別)維持精簡寬度，不被備註拉寬
+        ws_quote.column_dimensions['B'].width = 18
 
     @classmethod
     def _build_quotation_sheet(cls, wb, rooms_data, grouped_by_outdoor, hrv_items, joint_items, adapter_board_items, db_srv, selected_controllers=None, hrv_info=None, dcs301_qty=1, dcs301_option=None, controller_quantities=None, controller_notes=None):
-        font_header = Font(name="微軟正黑體", size=11, bold=True, color="FFFFFF")
-        font_data = Font(name="微軟正黑體", size=10)
-        font_bold = Font(name="微軟正黑體", size=10, bold=True)
-        font_title = Font(name="微軟正黑體", size=14, bold=True, color="0F172A")
-        font_section = Font(name="微軟正黑體", size=11, bold=True, color="0369A1")
+        font_header = Font(name="微軟正黑體", size=12, bold=True, color="FFFFFF")
+        font_data = Font(name="微軟正黑體", size=12)
+        font_bold = Font(name="微軟正黑體", size=12, bold=True)
+        font_title = Font(name="微軟正黑體", size=12, bold=True, color="0F172A")
+        font_section = Font(name="微軟正黑體", size=12, bold=True, color="0369A1")
         font_total = Font(name="微軟正黑體", size=12, bold=True, color="0369A1")
 
         fill_header = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
@@ -1352,19 +1362,20 @@ class EquipmentSummaryService:
             c.fill = fill_section
             c.border = border_total
 
-        # 🎯 設備報價單最下方備註（型號與費用說明）
+        # 🎯 設備報價單最下方備註（合併 B~H 欄，12 號字，避免撐寬 B 欄）
         note_row = curr_row + 2
+        ws_quote.merge_cells(start_row=note_row, start_column=2, end_row=note_row, end_column=8)
         c_quote_note = ws_quote.cell(
             row=note_row,
             column=2,
             value="備註：【型號與費用】型號以大金現行規格為準；本表僅供設備配置與參考牌價估算，不含安裝工程、銅管、電源配線、風管及裝潢配合費用。"
         )
-        c_quote_note.font = Font(name="微軟正黑體", size=10, color="334155")
-        c_quote_note.alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
-        ws_quote.row_dimensions[note_row].height = 20
+        c_quote_note.font = Font(name="微軟正黑體", size=12, color="334155")
+        c_quote_note.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        ws_quote.row_dimensions[note_row].height = 26
 
         ws_quote.column_dimensions['A'].width = 4
-        ws_quote.column_dimensions['B'].width = 16
+        ws_quote.column_dimensions['B'].width = 18
         ws_quote.column_dimensions['C'].width = 38
         ws_quote.column_dimensions['D'].width = 10
         ws_quote.column_dimensions['E'].width = 10

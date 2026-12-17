@@ -132,6 +132,11 @@ class ExportRequest(BaseModel):
     hrv_config: Optional[Dict[str, Any]] = None
     show_kw: Optional[bool] = True
     show_kcal: Optional[bool] = True
+    show_nominal: Optional[bool] = False
+    show_power: Optional[bool] = False
+    show_power_consumption: Optional[bool] = False
+    show_max_current: Optional[bool] = False
+    show_dimensions: Optional[bool] = False
 
 class OCRSpaceNameRequest(BaseModel):
     image_base64: str
@@ -694,6 +699,11 @@ async def export_excel(payload: ExportRequest, request: Request):
             controller_notes=payload.controller_notes,
             show_kw=True if payload.show_kw is None else bool(payload.show_kw),
             show_kcal=True if payload.show_kcal is None else bool(payload.show_kcal),
+            show_nominal=bool(payload.show_nominal),
+            show_power=bool(payload.show_power),
+            show_power_consumption=bool(payload.show_power_consumption),
+            show_max_current=bool(payload.show_max_current),
+            show_dimensions=bool(payload.show_dimensions),
             project_name=case_name
         )
 
