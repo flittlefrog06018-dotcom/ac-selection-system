@@ -802,13 +802,13 @@ class ExportService:
                 for c_idx in kw_cols:
                     ws.column_dimensions[get_column_letter(c_idx)].hidden = True
 
-            # 🎯 依使用者勾選的「進階規格欄位」同步隱藏室內機與室外機對應欄位 (不刪欄以維持公式正常)
+            # 🎯 依使用者勾選的「進階規格欄位」同步隱藏室內機、室外機與全熱交換器對應欄位 (不刪欄以維持公式正常)
             spec_hide_groups = [
                 (not show_nominal, [18, 25, 35]),               # R, Y, AI (標稱能力/小計)
-                (not show_power, [19, 38]),                     # S, AL (供應電源)
-                (not show_power_consumption, [20, 26, 37]),     # T, Z, AK (耗電量/小計)
+                (not show_power, [19, 38, 51]),                 # S, AL, AY (供應電源)
+                (not show_power_consumption, [20, 26, 37, 50]), # T, Z, AK, AX (耗電量/小計)
                 (not show_max_current, [21, 39, 40]),           # U, AM, AN (最大電流/MCA/MFA)
-                (not show_dimensions, [22, 41]),                # V, AO (尺寸 mm)
+                (not show_dimensions, [22, 41, 52]),            # V, AO, AZ (尺寸 mm)
             ]
             for should_hide, col_list in spec_hide_groups:
                 if should_hide:

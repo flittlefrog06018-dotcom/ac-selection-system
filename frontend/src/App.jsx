@@ -446,11 +446,12 @@ function App() {
     return Boolean(localStorage.getItem("ac_auth_token"));
   });
 
-  // login | register | pending | set_password
+  // login | register | pending | set_password | forgot_password
   const [loginMode, setLoginMode] = useState("login");
   const [loginForm, setLoginForm] = useState({ email: "", password: "" });
   const [registerForm, setRegisterForm] = useState({ email: "", fullName: "", department: "" });
   const [newPasswordForm, setNewPasswordForm] = useState({ email: "", password: "", confirmPassword: "" });
+  const [forgotForm, setForgotForm] = useState({ email: "", code: "", newPassword: "", confirmPassword: "", codeSent: false, infoMsg: "" });
   const [pendingInfo, setPendingInfo] = useState({ email: "", message: "", approvePreviewUrl: "" });
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
@@ -458,6 +459,8 @@ function App() {
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
 
   // 啟動時向後端驗證 Token 是否仍有效
   useEffect(() => {
@@ -605,6 +608,82 @@ function App() {
       setLoginError("送出申請失敗，請確認後端伺服器連線。");
     } finally {
       setRegisterLoading(false);
+    }
+  };
+
+  // 🔑 忘記密碼：寄送 6 位數驗證碼至公司信箱
+  const handleRequestResetCode = async (e) => {
+    if (e) e.preventDefault();
+    const email = (forgotForm.email || "").trim().toLowerCase();
+    if (!email) {
+      setLoginError("請輸入公司 Email");
+      return;
+    }
+    setLoginLoading(true);
+    setLoginError("");
+    try {
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setLoginError(data.detail || data.message || "寄送驗證碼失敗");
+      } else {
+        setForgotForm(prev => ({ ...prev, email: data.email || email, codeSent: true, infoMsg: data.message || "已寄出 6 位數驗證碼，請至信箱查收！" }));
+        toast.success("📧 驗證碼已寄出，請至公司信箱查收！");
+      }
+    } catch (err) {
+      setLoginError("無法連線至驗證伺服器，請確認後端服務已啟動。");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  // 🔑 忘記密碼：驗證 6 位數驗證碼並重設新密碼
+  const handleResetPasswordSubmit = async (e) => {
+    if (e) e.preventDefault();
+    const email = (forgotForm.email || "").trim().toLowerCase();
+    const code = (forgotForm.code || "").trim();
+    const pw = forgotForm.newPassword || "";
+    if (!code || code.length !== 6) {
+      setLoginError("請輸入信箱收到的 6 位數驗證碼");
+      return;
+    }
+    if (pw.length < 8) {
+      setLoginError("新密碼長度至少需 8 位字元");
+      return;
+    }
+    if (!/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[0-9]/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+      setLoginError("新密碼須同時包含：英文大寫、英文小寫、數字及特殊符號");
+      return;
+    }
+    if (pw !== forgotForm.confirmPassword) {
+      setLoginError("兩次輸入的新密碼不一致");
+      return;
+    }
+    setLoginLoading(true);
+    setLoginError("");
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, code, new_password: pw })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setLoginError(data.detail || data.message || "重設密碼失敗");
+      } else {
+        toast.success(data.message || "🎉 密碼重設成功！請使用新密碼登入。");
+        setLoginForm({ email: data.email || email, password: "" });
+        setForgotForm({ email: "", code: "", newPassword: "", confirmPassword: "", codeSent: false, infoMsg: "" });
+        setLoginMode("login");
+      }
+    } catch (err) {
+      setLoginError("重設密碼失敗，請確認後端連線。");
+    } finally {
+      setLoginLoading(false);
     }
   };
 
@@ -3838,6 +3917,42 @@ function App() {
     }
   };
 
+  // ↻ 真正將底圖像素順時針旋轉 90°（產出全新正立圖檔，確保所有比例/填滿/PLine/AI 辨識座標 100% 精準零偏差）
+  const handleRotateImage90 = () => {
+    const srcUrl = previewUrl;
+    if (!srcUrl) {
+      toast.info("請先上傳圖面再進行旋轉。");
+      return;
+    }
+    if ((rows && rows.length > 0) || (scalePoints && scalePoints.length > 0) || (plinePoints && plinePoints.length > 0)) {
+      toast.warning("⚠️ 請先點選「5. 🧹 重置」清空既有框選後再旋轉圖面，避免標記座標錯位！");
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalHeight || img.height;
+      canvas.height = img.naturalWidth || img.width;
+      const ctx = canvas.getContext("2d");
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, -(img.naturalWidth || img.width) / 2, -(img.naturalHeight || img.height) / 2);
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const baseName = file?.name ? file.name.replace(/\.[^.]+$/, "") : "floorplan";
+        const rotatedFile = new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+        const rotatedUrl = URL.createObjectURL(blob);
+        setFile(rotatedFile);
+        setPreviewUrl(rotatedUrl);
+        setPosition({ x: 0, y: 0 });
+        setScale(1);
+        toast.success("↻ 圖面已順時針旋轉 90° 轉正！現在可直接執行 AI 解析或標定參考尺寸。");
+      }, "image/jpeg", 0.92);
+    };
+    img.src = srcUrl;
+  };
+
   // 🎯 更換圖檔防呆：保留現有空間與設備選型，僅更換底圖
   const handleKeepSpacesAndUpdateImage = () => {
     const pending = replaceImageModal.pendingFile;
@@ -3905,7 +4020,7 @@ function App() {
   };
 
   const handleAnalyze = async (fileOverride = null) => {
-    const targetFile = fileOverride || file;
+    const targetFile = (fileOverride instanceof Blob || fileOverride instanceof File) ? fileOverride : file;
     if (!targetFile) {
       toast.error("請先選擇要上傳的圖檔或 PDF 檔案！");
       return;
@@ -3925,7 +4040,7 @@ function App() {
     try {
       let sendBlob = targetFile;
       if (!(targetFile instanceof Blob)) {
-        if (previewUrl && previewUrl.startsWith("data:")) {
+        if (previewUrl && (previewUrl.startsWith("data:") || previewUrl.startsWith("blob:"))) {
           try {
             const fetchRes = await fetch(previewUrl);
             sendBlob = await fetchRes.blob();
@@ -3944,7 +4059,7 @@ function App() {
       let isBackendSuccess = false;
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 15000);
+        const timeoutId = setTimeout(() => controller.abort(), 75000);
 
         const res = await fetch("/api/upload-layout", {
           method: "POST",
@@ -3956,7 +4071,6 @@ function App() {
         if (res.ok) {
           const data = await res.json();
           if (data.image_preview) {
-            setPreviewImage(data.image_preview);
             setPreviewUrl(data.image_preview);
             setIsSnapshotBaked(true);
           }
@@ -4353,7 +4467,7 @@ function App() {
 
         if (res.ok) {
           const data = await res.json();
-          if (data.image_preview) setPreviewImage(data.image_preview);
+          if (data.image_preview) setPreviewUrl(data.image_preview);
           const spacesList = Array.isArray(data) ? data : (data.spaces || data.data || []);
           if (spacesList.length > 0) {
             const COLOR_SCHEME = ["#EAB308", "#3B82F6", "#22C55E", "#EC4899"];
@@ -5404,8 +5518,9 @@ function App() {
       // ========================================================
       const ws2 = wb.addWorksheet("系統套數");
       ws2.views = [{ showGridLines: true }];
-      ws2.getColumn(2).width = 50;
-      ws2.getColumn(3).width = 12;
+      ws2.getColumn(2).width = 52;
+      ws2.getColumn(3).width = 11;
+      ws2.getColumn(4).width = 11;
 
       const title2 = ws2.getCell(2, 2);
       title2.value = "空調系統套數、樹狀結構與冷媒管徑選用";
@@ -5413,8 +5528,10 @@ function App() {
 
       const h2_1 = ws2.getCell(4, 2); h2_1.value = "系統結構與配管規格 (室外機 -> 主管/分歧頭 -> 配接室內機)";
       h2_1.font = fontHeader; h2_1.fill = fillHeader; h2_1.border = borderThin;
-      const h2_2 = ws2.getCell(4, 3); h2_2.value = "台數";
+      const h2_2 = ws2.getCell(4, 3); h2_2.value = "室內機";
       h2_2.font = fontHeader; h2_2.fill = fillHeader; h2_2.alignment = { horizontal: "center" }; h2_2.border = borderThin;
+      const h2_3 = ws2.getCell(4, 4); h2_3.value = "分歧頭";
+      h2_3.font = fontHeader; h2_3.fill = fillHeader; h2_3.alignment = { horizontal: "center" }; h2_3.border = borderThin;
 
       let currR2 = 5;
       let sysCount = 1;
@@ -5440,15 +5557,16 @@ function App() {
 
       Object.values(sysGroupMap).forEach((gData) => {
         const outM = gData.outdoor_model;
-        const outQ = gData.outdoor_qty;
         const sysLbl = gData.system_type;
         const isVrv = String(sysLbl).toUpperCase().includes("VRV") || outM.startsWith("RX") || outM.startsWith("RSUY");
 
         const cellNode = ws2.getCell(currR2, 2);
         cellNode.value = `${sysCount}. [${sysLbl}] ${outM}`;
         cellNode.font = fontBold; cellNode.fill = fillSubtotal; cellNode.border = borderThin;
-        const cellQ = ws2.getCell(currR2, 3);
-        cellQ.value = outQ; cellQ.font = fontBold; cellQ.fill = fillSubtotal; cellQ.border = borderThin; cellQ.alignment = { horizontal: "center" };
+        const cellInHdr = ws2.getCell(currR2, 3);
+        cellInHdr.value = ""; cellInHdr.font = fontBold; cellInHdr.fill = fillSubtotal; cellInHdr.border = borderThin; cellInHdr.alignment = { horizontal: "center" };
+        const cellJntHdr = ws2.getCell(currR2, 4);
+        cellJntHdr.value = ""; cellJntHdr.font = fontBold; cellJntHdr.fill = fillSubtotal; cellJntHdr.border = borderThin; cellJntHdr.alignment = { horizontal: "center" };
         currR2++;
 
         if (isVrv && gData.indoor_items.length >= 2) {
@@ -5460,7 +5578,7 @@ function App() {
             const pipeSize = getIndoorBranchPipeSize(it.model, 'VRV');
             const pipeLabel = pipeSize ? ` (配管: ${pipeSize})` : '';
 
-            // 🎯 若後續還有室內機，在分出此室內機前加入分歧頭
+            // 🎯 若後續還有室內機，在分出此室內機前加入分歧頭（數量記於分歧頭 D 欄）
             if (!isLast) {
               const remainingUnits = gData.indoor_items.slice(j);
               const remainingCap = remainingUnits.reduce((acc, curr) => acc + (lookupIndoorCapIndex(curr.model) * curr.qty), 0);
@@ -5470,7 +5588,9 @@ function App() {
               const cJoint = ws2.getCell(currR2, 2);
               cJoint.value = `    ├─ [${jointTitle} ${jointModel}]`;
               cJoint.font = fontData; cJoint.border = borderThin;
-              const cJointQ = ws2.getCell(currR2, 3);
+              const cJointIn = ws2.getCell(currR2, 3);
+              cJointIn.value = ""; cJointIn.font = fontData; cJointIn.border = borderThin; cJointIn.alignment = { horizontal: "center" };
+              const cJointQ = ws2.getCell(currR2, 4);
               cJointQ.value = 1; cJointQ.font = fontData; cJointQ.border = borderThin; cJointQ.alignment = { horizontal: "center" };
               currR2++;
             }
@@ -5480,10 +5600,12 @@ function App() {
             cTree.font = fontData; cTree.border = borderThin;
             const cTreeQ = ws2.getCell(currR2, 3);
             cTreeQ.value = it.qty; cTreeQ.font = fontData; cTreeQ.border = borderThin; cTreeQ.alignment = { horizontal: "center" };
+            const cTreeJnt = ws2.getCell(currR2, 4);
+            cTreeJnt.value = ""; cTreeJnt.font = fontData; cTreeJnt.border = borderThin; cTreeJnt.alignment = { horizontal: "center" };
             currR2++;
           });
         } else {
-          // 聚合室內機型號
+          // 聚合室內機型號（數量記於室內機 C 欄）
           const inAgg = {};
           gData.indoor_items.forEach((it) => {
             inAgg[it.model] = (inAgg[it.model] || 0) + it.qty;
@@ -5496,6 +5618,7 @@ function App() {
             const pipeLabel = pipeSize ? ` (液氣管: ${pipeSize})` : '';
             const cTree = ws2.getCell(currR2, 2); cTree.value = `${pref}${m}${pipeLabel}`; cTree.font = fontData; cTree.border = borderThin;
             const cTreeQ = ws2.getCell(currR2, 3); cTreeQ.value = q; cTreeQ.font = fontData; cTreeQ.border = borderThin; cTreeQ.alignment = { horizontal: "center" };
+            const cTreeJnt = ws2.getCell(currR2, 4); cTreeJnt.value = ""; cTreeJnt.font = fontData; cTreeJnt.border = borderThin; cTreeJnt.alignment = { horizontal: "center" };
             currR2++;
           });
         }
@@ -6161,13 +6284,13 @@ function App() {
       if (!showKcal) KCAL_COLS.forEach(c => { ws.getColumn(c).hidden = true; });
       if (!showKw)   KW_COLS.forEach(c => { ws.getColumn(c).hidden = true; });
 
-      // 🎯 依使用者勾選的「進階規格欄位」同步隱藏室內機與室外機對應欄位 (不刪欄以維持公式正常)
+      // 🎯 依使用者勾選的「進階規格欄位」同步隱藏室內機、室外機與全熱交換器對應欄位 (不刪欄以維持公式正常)
       const SPEC_HIDE_GROUPS = [
-        [!unitOptions?.showNominal, [18, 25, 35]],               // R, Y, AI (標稱能力/小計)
-        [!unitOptions?.showPower, [19, 38]],                     // S, AL (供應電源)
-        [!unitOptions?.showPowerConsumption, [20, 26, 37]],      // T, Z, AK (耗電量/小計)
-        [!unitOptions?.showMaxCurrent, [21, 39, 40]],            // U, AM, AN (最大電流/MCA/MFA)
-        [!unitOptions?.showDimensions, [22, 41]],                // V, AO (尺寸 mm)
+        [!unitOptions?.showNominal, [18, 25, 35]],                   // R, Y, AI (標稱能力/小計)
+        [!unitOptions?.showPower, [19, 38, 51]],                     // S, AL, AY (供應電源)
+        [!unitOptions?.showPowerConsumption, [20, 26, 37, 50]],      // T, Z, AK, AX (耗電量/小計)
+        [!unitOptions?.showMaxCurrent, [21, 39, 40]],                // U, AM, AN (最大電流/MCA/MFA)
+        [!unitOptions?.showDimensions, [22, 41, 52]],                // V, AO, AZ (尺寸 mm)
       ];
       SPEC_HIDE_GROUPS.forEach(([shouldHide, cols]) => {
         if (shouldHide) cols.forEach(c => { ws.getColumn(c).hidden = true; });
@@ -6719,9 +6842,25 @@ function App() {
                 style={inputStyle}
                 required
               />
-              <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
-                登入密碼 <span style={{ color: '#64748b', fontWeight: 'normal' }}>(若剛通過審核請直接點下方登入設定新密碼)</span>
-              </label>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '5px' }}>
+                <label style={{ color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold' }}>
+                  登入密碼 <span style={{ color: '#64748b', fontWeight: 'normal' }}>(若剛通過審核請直接登入設密碼)</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginError("");
+                    setForgotForm({ email: (loginForm.email || "").trim(), code: "", newPassword: "", confirmPassword: "", codeSent: false, infoMsg: "" });
+                    setLoginMode("forgot_password");
+                  }}
+                  style={{
+                    background: 'none', border: 'none', color: '#38bdf8', fontSize: '12px',
+                    fontWeight: 'bold', cursor: 'pointer', padding: 0
+                  }}
+                >
+                  🔑 忘記密碼？
+                </button>
+              </div>
               <div style={{ position: 'relative', marginBottom: '12px' }}>
                 <input
                   type={showLoginPassword ? "text" : "password"}
@@ -6909,6 +7048,156 @@ function App() {
                 {loginLoading ? '⏳ 開通中...' : '✨ 完成密碼設定並開通進入'}
               </button>
             </form>
+          )}
+
+          {loginMode === 'forgot_password' && (
+            !forgotForm.codeSent ? (
+              <form onSubmit={handleRequestResetCode}>
+                <div style={{
+                  backgroundColor: 'rgba(14, 165, 233, 0.12)', border: '1px solid #0284c7', color: '#bae6fd',
+                  padding: '10px 12px', borderRadius: '8px', fontSize: '12.5px', marginBottom: '14px', lineHeight: '1.5'
+                }}>
+                  🔑 請輸入您註冊的公司 Email，系統將寄送 <b>6 位數驗證碼</b> 至您的信箱以重設密碼。
+                </div>
+                <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                  公司 Email
+                </label>
+                <input
+                  type="email"
+                  placeholder="例如：1234567@hotaidev.com.tw"
+                  value={forgotForm.email}
+                  onChange={(e) => setForgotForm(prev => ({ ...prev, email: e.target.value }))}
+                  style={inputStyle}
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={loginLoading}
+                  style={{
+                    width: '100%', padding: '12px', borderRadius: '8px', border: 'none',
+                    backgroundColor: '#0284c7', color: '#fff', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', marginBottom: '10px'
+                  }}
+                >
+                  {loginLoading ? '⏳ 寄送中...' : '📧 寄送 6 位數驗證碼'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setLoginError(""); setLoginMode("login"); }}
+                  style={{
+                    width: '100%', padding: '9px', borderRadius: '8px', border: '1px solid #334155',
+                    backgroundColor: 'transparent', color: '#94a3b8', fontWeight: 'bold', fontSize: '12.5px', cursor: 'pointer'
+                  }}
+                >
+                  ← 返回登入
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleResetPasswordSubmit}>
+                <div style={{
+                  backgroundColor: 'rgba(16, 185, 129, 0.15)', border: '1px solid #10b981', color: '#6ee7b7',
+                  padding: '10px 12px', borderRadius: '8px', fontSize: '12.5px', marginBottom: '14px', lineHeight: '1.5'
+                }}>
+                  {forgotForm.infoMsg || `📧 已寄送 6 位數驗證碼至 ${forgotForm.email}（15 分鐘內有效）`}
+                </div>
+                <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                  6 位數驗證碼
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="請輸入信箱收到的 6 位數驗證碼"
+                  value={forgotForm.code}
+                  onChange={(e) => setForgotForm(prev => ({ ...prev, code: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                  style={{ ...inputStyle, letterSpacing: '4px', fontWeight: 'bold', textAlign: 'center', fontSize: '16px' }}
+                  required
+                />
+                <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                  設定新密碼
+                </label>
+                <div style={{ position: 'relative', marginBottom: '6px' }}>
+                  <input
+                    type={showResetPassword ? "text" : "password"}
+                    placeholder="請輸入新密碼"
+                    value={forgotForm.newPassword}
+                    onChange={(e) => setForgotForm(prev => ({ ...prev, newPassword: e.target.value }))}
+                    style={{ ...inputStyle, marginBottom: 0, paddingRight: '40px' }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPassword(v => !v)}
+                    title={showResetPassword ? "隱藏密碼" : "顯示密碼"}
+                    style={{
+                      position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)',
+                      background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px', padding: '2px 4px'
+                    }}
+                  >
+                    {showResetPassword ? '👁️' : '🙈'}
+                  </button>
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#94a3b8', marginBottom: '12px' }}>
+                  至少 8 位字元，密碼須包含英文大小寫、數字與特殊符號
+                </div>
+                <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 'bold', marginBottom: '5px' }}>
+                  再次確認新密碼
+                </label>
+                <div style={{ position: 'relative', marginBottom: '12px' }}>
+                  <input
+                    type={showResetConfirmPassword ? "text" : "password"}
+                    placeholder="請再次輸入新密碼"
+                    value={forgotForm.confirmPassword}
+                    onChange={(e) => setForgotForm(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                    style={{ ...inputStyle, marginBottom: 0, paddingRight: '40px' }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetConfirmPassword(v => !v)}
+                    title={showResetConfirmPassword ? "隱藏密碼" : "顯示密碼"}
+                    style={{
+                      position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)',
+                      background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: '16px', padding: '2px 4px'
+                    }}
+                  >
+                    {showResetConfirmPassword ? '👁️' : '🙈'}
+                  </button>
+                </div>
+                <button
+                  type="submit"
+                  disabled={loginLoading}
+                  style={{
+                    width: '100%', padding: '12px', borderRadius: '8px', border: 'none',
+                    backgroundColor: '#16a34a', color: '#fff', fontWeight: 'bold', fontSize: '14px', cursor: 'pointer', marginBottom: '8px'
+                  }}
+                >
+                  {loginLoading ? '⏳ 重設中...' : '✨ 驗證並重設新密碼'}
+                </button>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    disabled={loginLoading}
+                    onClick={handleRequestResetCode}
+                    style={{
+                      flex: 1, padding: '8px', borderRadius: '8px', border: '1px solid #334155',
+                      backgroundColor: '#1e293b', color: '#38bdf8', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer'
+                    }}
+                  >
+                    🔄 重新寄送驗證碼
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setLoginError(""); setLoginMode("login"); }}
+                    style={{
+                      flex: 1, padding: '8px', borderRadius: '8px', border: '1px solid #334155',
+                      backgroundColor: 'transparent', color: '#94a3b8', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer'
+                    }}
+                  >
+                    ← 返回登入
+                  </button>
+                </div>
+              </form>
+            )
           )}
         </div>
       </div>
@@ -7162,7 +7451,7 @@ function App() {
             borderRadius: '4px',
             fontWeight: 'bold'
           }}>
-            v2.35.0 (2026/12/17)
+            v2.36.0 (2026/12/19)
           </span>
           <span style={{ fontSize: '12px', color: '#64748b' }}>Backend: Connected</span>
         </div>
@@ -7438,6 +7727,29 @@ function App() {
                   >
                     📁 更換圖檔
                   </button>
+                  {previewUrl && (
+                    <button
+                      type="button"
+                      onClick={handleRotateImage90}
+                      title="將橫躺或拍歪的圖面順時針旋轉 90° 轉正（建議於框選空間前使用，可大幅提升 AI 辨識速度與手寫準確度）"
+                      style={{
+                        backgroundColor: '#1e293b',
+                        color: '#fbbf24',
+                        border: '1.5px solid #b45309',
+                        padding: isCompactWindow ? '3px 8px' : '6px 10px',
+                        borderRadius: tbRadius,
+                        fontSize: tbFontSize,
+                        cursor: 'pointer',
+                        fontWeight: 'bold',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        transition: 'all 0.2s ease'
+                      }}
+                    >
+                      ↻ 旋轉 90°
+                    </button>
+                  )}
 
                   {/* 🎯 縮放控制群組：放大、縮小、1:1 復位 */}
                   <div style={{ display: 'inline-flex', alignItems: 'center', backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: tbRadius, overflow: 'hidden' }}>
@@ -7731,7 +8043,7 @@ function App() {
                   {/* 🚀 執行圖面自動解析 */}
                   <button
                     type="button"
-                    onClick={handleAnalyze}
+                    onClick={() => handleAnalyze()}
                     disabled={loading || !file}
                     style={{
                       backgroundColor: loading || !file ? '#1e293b' : '#0284c7',
@@ -11826,7 +12138,7 @@ function App() {
             <div style={{ marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                 <label style={{ fontSize: '12.5px', color: '#f8fafc', fontWeight: 'bold' }}>
-                  📋 選機表進階規格欄位 <span style={{ color: '#94a3b8', fontWeight: 'normal' }}>(內外機同步，未勾選即隱藏)</span>：
+                  📋 選機表進階規格欄位 <span style={{ color: '#94a3b8', fontWeight: 'normal' }}>(內外機與全熱同步，未勾選即隱藏)</span>：
                 </label>
                 <button
                   type="button"

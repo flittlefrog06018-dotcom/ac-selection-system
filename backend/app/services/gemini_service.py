@@ -121,40 +121,47 @@ def get_prompt_rule_3() -> str:
     """
 
 def get_prompt_rule_4() -> str:
-    return """請依照我提供的底圖幫我繪製一張簡易的室內平面圖示意圖，並用半透明色塊標示出各個我打勾或勾選的空間。
+    return """你是一位專業的台灣建築平面圖與空調空間判讀專家。請專注於精準辨識圖片中「所有手寫或標註的空間名稱與坪數／面積數字」，不需要繪製或回傳任何多邊形座標！
 
-分析規則：
-1. 自動辨識圖面上所有手畫「打勾 ✓」或「勾選」的空間
-2. 為每個勾選空間繪製半透明色塊多邊形邊界
-3. 無視內部的家具（床鋪、沙發、桌椅等）
-4. 若客廳、餐廳、廚房、玄關相連通，合併為一個「公領域 (LDKE)」
+判讀規則：
+1. 【地毯式掃描任意顏色手寫中文與數字】：無論使用紅筆、藍筆、黑筆、綠筆或任何顏色手寫的空間名稱與坪數／面積（例如：「玄關 2.7坪」、「書房 2.2坪」、「儲藏間 1坪」、「客餐廳+走道 17.6坪」、「客浴 0.8坪」、「主浴 3坪」、「主臥 5.2坪」、「次臥1 3.5坪」、「次臥2 3坪」、「次浴 1.2坪」、「SPARE 1.8坪」等），請從左上到右下逐區掃描，一個都不可以漏掉！
+2. 【特別注意極小空間與疊線小字】：浴室（客浴、主浴、次浴）、儲藏間、更衣室、陽台、SPARE 等狹小角落常疊在衛浴設備線條上、字跡較小，請務必仔細放大判讀，不可遺漏！
+3. 【嚴格獨立列項】：若圖面已分開標註各空間名稱與坪數，請各自獨立列為一個空間，不可擅自合併！
+4. 【單位準確對應】：標註「坪」或「P」時 unit 請填 "坪"；標註「㎡」或「m2」時 unit 請填 "m2"。
 
-請用以下 JSON 格式回傳：
+請嚴格用以下精簡 JSON 格式回傳（不要回傳 polygon_normalized，也不要輸出多餘說明）：
 {
   "spaces": [
-    {
-      "space_id": "S-01",
-      "room_name": "公領域 (LDKE: 客廳+餐廳+廚房+玄關)",
-      "has_checkmark": true,
-      "area_raw": 47.6,
-      "unit": "m2",
-      "polygon_normalized": [[15.0, 20.0], [45.0, 20.0], [45.0, 50.0], [15.0, 50.0]]
-    }
+    { "space_id": "S-01", "room_name": "玄關", "area_raw": 2.7, "unit": "坪" },
+    { "space_id": "S-02", "room_name": "書房", "area_raw": 2.2, "unit": "坪" }
   ]
 }
-
-polygon_normalized 的座標範圍是 0.0 到 100.0（百分比），代表空間多邊形頂點在圖片中的相對位置。
-每個空間至少 4 個頂點。非矩形空間（如 L 型）請用 6-12 個頂點精確描述。
 """
 
 
 class GeminiService:
+    last_token_usage: Dict[str, Any] = {
+        "mode": "本地向量/幾何解析 (0 Token)",
+        "model": "Local-CV/PDF",
+        "prompt_tokens": 0,
+        "thoughts_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0,
+    }
     @classmethod
     async def analyze_floorplan(cls, file_content: bytes, filename: str) -> List[Dict[str, Any]]:
         """
         Runs the VV17 smart strategy engine (Rules 1-4, pdfplumber text_stream & XChange hints),
         calls Gemini 2.5 Flash with structured output schema, and returns parsed spaces list.
         """
+        cls.last_token_usage = {
+            "mode": "本地向量/幾何解析 (0 Token)",
+            "model": "Local-CV/PDF",
+            "prompt_tokens": 0,
+            "thoughts_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+        }
         temp_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "temp")
         os.makedirs(temp_dir, exist_ok=True)
         temp_file_path = os.path.join(temp_dir, f"temp_{int(time.time())}_{filename}")
@@ -287,21 +294,74 @@ class GeminiService:
         Calls Gemini 3.6 Flash using structured JSON response.
         Robustly parses any JSON shape and auto-scales 0-100% coordinates to 0-1000.
         """
-        model_names = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-2.5-flash']
+        # 🎯 維持 1600px 高畫質讓極小手寫字（如 0.8坪、1.2坪浴室）清晰可辨
+        ai_image = image.copy()
+        if max(ai_image.size) > 1600:
+            ai_image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+
+        # 🎯 gemini-2.5-flash 擺第一順位（實測最穩最快 3~5 秒），再依序備援
+        model_names = ['gemini-2.5-flash', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
         last_error = None
         for model_name in model_names:
             for attempt in range(max_retries):
                 try:
-                    print(f"\n[Gemini API] >>> Sending image to {model_name} (attempt {attempt+1})...")
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=[image, prompt],
-                        config=types.GenerateContentConfig(
-                            response_mime_type="application/json",
-                            temperature=0.0
-                        ),
-                    )
+                    print(f"\n[Gemini API] >>> Sending image ({ai_image.size[0]}x{ai_image.size[1]}) to {model_name} (attempt {attempt+1}, 20s timeout)...")
+                    gen_cfg_kwargs = {
+                        "response_mime_type": "application/json",
+                        "temperature": 0.0,
+                    }
+                    # 🎯 限制思考預算 (256 tokens)，大幅縮短等待時間
+                    if hasattr(types, "ThinkingConfig"):
+                        gen_cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=256)
+
+                    def _invoke_model(cfg_kwargs):
+                        return client.models.generate_content(
+                            model=model_name,
+                            contents=[ai_image, prompt],
+                            config=types.GenerateContentConfig(**cfg_kwargs),
+                        )
+
+                    def _run_with_timeout(cfg_kwargs, timeout_sec=20):
+                        ex = ThreadPoolExecutor(max_workers=1)
+                        fut = ex.submit(_invoke_model, cfg_kwargs)
+                        try:
+                            return fut.result(timeout=timeout_sec)
+                        except FuturesTimeoutError:
+                            raise TimeoutError(f"{model_name} exceeded {timeout_sec}s timeout")
+                        finally:
+                            ex.shutdown(wait=False)
+
+                    try:
+                        response = _run_with_timeout(gen_cfg_kwargs, 20)
+                    except Exception as cfg_err:
+                        if "thinking" in str(cfg_err).lower():
+                            gen_cfg_kwargs.pop("thinking_config", None)
+                            response = _run_with_timeout(gen_cfg_kwargs, 20)
+                        else:
+                            raise cfg_err
                     
+                    usage = getattr(response, "usage_metadata", None)
+                    if usage:
+                        p_tok = getattr(usage, "prompt_token_count", 0) or 0
+                        t_tok = getattr(usage, "thoughts_token_count", 0) or 0
+                        c_tok = getattr(usage, "candidates_token_count", 0) or 0
+                        tot_tok = getattr(usage, "total_token_count", 0) or (p_tok + t_tok + c_tok)
+                        cls.last_token_usage = {
+                            "mode": "Gemini Vision AI",
+                            "model": model_name,
+                            "prompt_tokens": p_tok,
+                            "thoughts_tokens": t_tok,
+                            "output_tokens": c_tok,
+                            "total_tokens": tot_tok,
+                        }
+                        print(
+                            f"[Token 統計] 模型: {model_name} | "
+                            f"輸入(圖片+Prompt): {p_tok} | "
+                            f"思考(Thoughts): {t_tok} | "
+                            f"輸出(JSON): {c_tok} | "
+                            f"總計: {tot_tok} tokens"
+                        )
                     raw_text = response.text
                     print(f"[Gemini API] <<< Raw response ({len(raw_text)} chars): {raw_text[:300]}...")
                     
@@ -375,7 +435,8 @@ class GeminiService:
                                 break
                         
                         area_raw = float(s.get("area_raw") or s.get("area_m2") or s.get("area") or s.get("area_ping") or 0.0)
-                        final_poly = scaled_poly if (scaled_poly and len(scaled_poly) >= 4) else (matched_poly or scaled_poly or poly_raw)
+                        # 🎯 純文字/坪數辨識模式不強行套用舊範本色塊，僅在 AI 明確回傳合法多邊形時才保留
+                        final_poly = scaled_poly if (scaled_poly and len(scaled_poly) >= 4) else []
 
                         result.append({
                             "space_id": s.get("space_id") or f"S-{idx:02d}",
@@ -408,6 +469,9 @@ class GeminiService:
                         break  # skip remaining retries for this model, try next
                     if "404" in err_str or "NOT_FOUND" in err_str:
                         print(f"[Gemini API] Model {model_name} not found, trying next...")
+                        break
+                    if "503" in err_str or "UNAVAILABLE" in err_str or "timeout" in err_str.lower():
+                        print(f"[Gemini API] Model {model_name} busy/timeout, switching to fallback model immediately...")
                         break
                     if attempt < max_retries - 1:
                         time.sleep(1)

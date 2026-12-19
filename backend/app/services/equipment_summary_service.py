@@ -440,16 +440,18 @@ class EquipmentSummaryService:
         ws2.cell(row=2, column=2).value = "空調系統套數、樹狀結構與冷媒管徑選用"
         ws2.cell(row=2, column=2).font = Font(name="微軟正黑體", size=14, bold=True, color="0F172A")
 
-        c1 = ws2.cell(row=4, column=2, value="系統結構與配管規格 (室外機 -> 主幹管/第一分歧頭/次分歧頭 -> 配接室內機)")
-        c2 = ws2.cell(row=4, column=3, value="台數")
+        c1 = ws2.cell(row=4, column=2, value="系統結構與配管規格 (室外機 -> 主管/分歧頭 -> 配接室內機)")
+        c2 = ws2.cell(row=4, column=3, value="室內機")
+        c3 = ws2.cell(row=4, column=4, value="分歧頭")
         c1.font = font_header; c1.fill = fill_header; c1.alignment = align_left; c1.border = border_thin
         c2.font = font_header; c2.fill = fill_header; c2.alignment = align_center; c2.border = border_thin
+        c3.font = font_header; c3.fill = fill_header; c3.alignment = align_center; c3.border = border_thin
 
-        # 右側流程示意架構圖抬頭 (直式與橫式並列)
+        # 右側流程示意架構圖抬頭 (直式流程圖，置於 F 欄避開 D 欄分歧頭)
         has_any_vrv = any("VRV" in g.get("sys_name", "").upper() or any(k in str(g.get("outdoor_model", "")).upper() for k in ['RSUYQ', 'RXYQ', 'RXQ', 'RXYMQ', 'RXMQ', 'RXSQ', 'RWEYQ']) or any(str(i.get("model", "")).upper().startswith("FX") for i in g.get("indoor_list", [])) for g in grouped_by_outdoor.values())
         if has_any_vrv:
-            ws2.cell(row=2, column=5).value = "大金 VRV 冷媒管路示意架構圖 (直式流程圖與管徑標註)"
-            ws2.cell(row=2, column=5).font = Font(name="微軟正黑體", size=14, bold=True, color="005A9E")
+            ws2.cell(row=2, column=6).value = "大金 VRV 冷媒管路示意架構圖 (直式流程圖與管徑標註)"
+            ws2.cell(row=2, column=6).font = Font(name="微軟正黑體", size=14, bold=True, color="005A9E")
 
         curr_r = 5
         sys_counter = 1
@@ -457,7 +459,6 @@ class EquipmentSummaryService:
 
         for sys_k, g_data in grouped_by_outdoor.items():
             out_m = g_data["outdoor_model"] or "待配室外機"
-            out_q = g_data["outdoor_qty"]
             sys_lbl = g_data["sys_name"]
             is_vrv = "VRV" in sys_lbl.upper() or any(k in out_m.upper() for k in ['RSUYQ', 'RXYQ', 'RXQ', 'RXYMQ', 'RXMQ', 'RXSQ', 'RWEYQ']) or any(str(i.get("model", "")).upper().startswith("FX") for i in g_data.get("indoor_list", []))
 
@@ -467,59 +468,63 @@ class EquipmentSummaryService:
                 try:
                     for r_item in tree_rows:
                         is_main = r_item.get("is_main", False)
-                        raw_label = r_item.get("結構", "")
+                        raw_label = str(r_item.get("結構", ""))
+                        is_joint = ("分歧頭" in raw_label) or ("KHRP" in raw_label.upper())
+                        is_pipe_only = ("主幹管" in raw_label) or ("主管" in raw_label)
+                        q_val = r_item.get("數量", 1)
                         if is_main:
                             cell_val = f"{sys_counter}. [{sys_lbl}] {raw_label}"
+                            in_val, jnt_val = None, None
+                        elif is_joint:
+                            cell_val = f"    {raw_label}"
+                            in_val, jnt_val = None, q_val
+                        elif is_pipe_only:
+                            cell_val = f"    {raw_label}"
+                            in_val, jnt_val = None, None
                         else:
                             cell_val = f"    {raw_label}"
+                            in_val, jnt_val = q_val, None
+
                         cell_node = ws2.cell(row=curr_r, column=2, value=cell_val)
-                        cell_q = ws2.cell(row=curr_r, column=3, value=r_item.get("數量", 1))
-                        cell_node.font = font_bold if is_main else font_data
-                        cell_node.border = border_thin
-                        cell_node.fill = fill_subtotal if is_main else PatternFill(fill_type=None)
-                        cell_q.font = font_bold if is_main else font_data
-                        cell_q.alignment = align_center
-                        cell_q.border = border_thin
-                        cell_q.fill = fill_subtotal if is_main else PatternFill(fill_type=None)
+                        cell_in = ws2.cell(row=curr_r, column=3, value=in_val)
+                        cell_jnt = ws2.cell(row=curr_r, column=4, value=jnt_val)
+                        row_font = font_bold if is_main else font_data
+                        row_fill = fill_subtotal if is_main else PatternFill(fill_type=None)
+                        cell_node.font = row_font; cell_node.border = border_thin; cell_node.fill = row_fill
+                        cell_in.font = row_font; cell_in.alignment = align_center; cell_in.border = border_thin; cell_in.fill = row_fill
+                        cell_jnt.font = row_font; cell_jnt.alignment = align_center; cell_jnt.border = border_thin; cell_jnt.fill = row_fill
                         curr_r += 1
                 except Exception as tr_err:
                     logger.warning(f"Flatten tree failed: {tr_err}")
             else:
-                # 外機主節點
+                # 外機主節點（室內機與分歧頭欄留空）
                 cell_node = ws2.cell(row=curr_r, column=2, value=f"{sys_counter}. [{sys_lbl}] {out_m}")
-                cell_q = ws2.cell(row=curr_r, column=3, value=out_q)
+                cell_in = ws2.cell(row=curr_r, column=3, value=None)
+                cell_jnt = ws2.cell(row=curr_r, column=4, value=None)
                 cell_node.font = font_bold; cell_node.border = border_thin; cell_node.fill = fill_subtotal
-                cell_q.font = font_bold; cell_q.alignment = align_center; cell_q.border = border_thin; cell_q.fill = fill_subtotal
+                cell_in.font = font_bold; cell_in.alignment = align_center; cell_in.border = border_thin; cell_in.fill = fill_subtotal
+                cell_jnt.font = font_bold; cell_jnt.alignment = align_center; cell_jnt.border = border_thin; cell_jnt.fill = fill_subtotal
                 curr_r += 1
 
-                tree_rows = g_data.get("evaluated_tree_rows")
-                if tree_rows and len(tree_rows) > 1:
-                    for t_row in tree_rows[1:]:
-                        struct_lbl = t_row["結構"]
-                        q_val = t_row.get("數量", 1)
-                        c_tree = ws2.cell(row=curr_r, column=2, value=f"    {struct_lbl}")
-                        c_tree_q = ws2.cell(row=curr_r, column=3, value=q_val)
-                        c_tree.font = font_data; c_tree.border = border_thin
-                        c_tree_q.font = font_data; c_tree_q.alignment = align_center; c_tree_q.border = border_thin
-                        curr_r += 1
-                else:
-                    for j, in_item in enumerate(g_data["indoor_list"]):
-                        pref = "    └─ " if j == len(g_data["indoor_list"]) - 1 else "    ├─ "
-                        in_m = in_item.get('model', '')
-                        s_name = in_item.get('space_name') or in_item.get('room_name') or in_item.get('name') or ''
-                        try:
-                            from app.services.daikin_vrv_piping_engine import DaikinVRVPipingEngine
-                            cap_idx = DaikinVRVPipingEngine.extract_capacity_index(in_m)
-                            pipe_info = DaikinVRVPipingEngine.get_indoor_branch_pipe('ra', cap_idx)
-                            pipe_lbl = f" (配管: {pipe_info['l']} / {pipe_info['g']})"
-                        except Exception:
-                            pipe_lbl = ""
-                        display_name = f"{s_name} [{in_m}]" if s_name else in_m
-                        c_tree = ws2.cell(row=curr_r, column=2, value=f"{pref}{display_name}{pipe_lbl}")
-                        c_tree_q = ws2.cell(row=curr_r, column=3, value=in_item.get("qty", 1))
-                        c_tree.font = font_data; c_tree.border = border_thin
-                        c_tree_q.font = font_data; c_tree_q.alignment = align_center; c_tree_q.border = border_thin
-                        curr_r += 1
+                for j, in_item in enumerate(g_data["indoor_list"]):
+                    pref = "    └─ " if j == len(g_data["indoor_list"]) - 1 else "    ├─ "
+                    in_m = in_item.get('model', '')
+                    s_name = in_item.get('space_name') or in_item.get('room_name') or in_item.get('name') or ''
+                    try:
+                        from app.services.daikin_vrv_piping_engine import DaikinVRVPipingEngine
+                        cap_idx = DaikinVRVPipingEngine.extract_capacity_index(in_m)
+                        pipe_info = DaikinVRVPipingEngine.get_indoor_branch_pipe('ra', cap_idx)
+                        pipe_lbl = f" (配管: {pipe_info['l']} / {pipe_info['g']})"
+                    except Exception:
+                        pipe_lbl = ""
+                    display_name = f"{s_name} [{in_m}]" if s_name else in_m
+                    c_tree = ws2.cell(row=curr_r, column=2, value=f"{pref}{display_name}{pipe_lbl}")
+                    c_tree_in = ws2.cell(row=curr_r, column=3, value=in_item.get("qty", 1))
+                    c_tree_jnt = ws2.cell(row=curr_r, column=4, value=None)
+                    c_tree.font = font_data; c_tree.border = border_thin
+                    c_tree_in.font = font_data; c_tree_in.alignment = align_center; c_tree_in.border = border_thin
+                    c_tree_jnt.font = font_data; c_tree_jnt.alignment = align_center; c_tree_jnt.border = border_thin
+                    curr_r += 1
 
             # 🎯 若為 VRV 系統，優先直接嵌入 UI 介面所呈現之原汁原味冷媒流程圖 (亦提供繪製備份)
             if is_vrv and g_data.get("indoor_list"):
@@ -546,12 +551,12 @@ class EquipmentSummaryService:
 
                     if ui_img_buf:
                         xl_img_ui = OpenpyxlImage(ui_img_buf)
-                        ws2.add_image(xl_img_ui, f"E{img_curr_row}")
+                        ws2.add_image(xl_img_ui, f"F{img_curr_row}")
                     else:
                         items_to_draw = g_data.get("custom_items") or g_data["indoor_list"]
                         diag_vert_buf = DaikinFlowchartDiagramDrawer.draw_system_diagram(out_m, items_to_draw)
                         xl_img_vert = OpenpyxlImage(diag_vert_buf)
-                        ws2.add_image(xl_img_vert, f"E{img_curr_row}")
+                        ws2.add_image(xl_img_vert, f"F{img_curr_row}")
 
                     num_u = max(len(g_data.get("custom_items") or g_data["indoor_list"]), 2)
                     rows_occupied = max(num_u * 4 + 4, 18)

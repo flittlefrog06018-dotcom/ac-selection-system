@@ -833,6 +833,14 @@ class ActionLogRequest(BaseModel):
     action: str
     details: Optional[str] = ""
 
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    code: str
+    new_password: str
+
 def get_client_ip(request: Request) -> str:
     forwarded = request.headers.get("X-Forwarded-For")
     if forwarded:
@@ -872,6 +880,28 @@ async def api_set_password(payload: SetPasswordRequest, request: Request):
     res["status"] = "success"
     if "user" in res and "display_name" in res["user"]:
         res["user"]["full_name"] = res["user"]["display_name"]
+    return res
+
+@router.post("/auth/forgot-password")
+async def api_forgot_password(payload: ForgotPasswordRequest, request: Request):
+    from app.services.auth_service import AuthService
+    auth_srv = AuthService.get_instance()
+    ip = get_client_ip(request)
+    ua = request.headers.get("User-Agent", "Unknown")
+    res = auth_srv.request_password_reset(payload.email, ip, ua)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("message", "寄送驗證碼失敗"))
+    return res
+
+@router.post("/auth/reset-password")
+async def api_reset_password(payload: ResetPasswordRequest, request: Request):
+    from app.services.auth_service import AuthService
+    auth_srv = AuthService.get_instance()
+    ip = get_client_ip(request)
+    ua = request.headers.get("User-Agent", "Unknown")
+    res = auth_srv.reset_password_with_code(payload.email, payload.code, payload.new_password, ip, ua)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("message", "重設密碼失敗"))
     return res
 
 @router.get("/auth/email-review", response_class=HTMLResponse)

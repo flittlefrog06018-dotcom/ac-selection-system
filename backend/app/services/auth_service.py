@@ -202,6 +202,16 @@ class AuthService:
                 )
             """)
 
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS password_reset_codes (
+                    email TEXT PRIMARY KEY,
+                    code_hash TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    attempts INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL
+                )
+            """)
+
             # 預設系統管理員帳號（密碼：$0168daikin2026）
             default_users = [
                 ("flittlefrog06018@gmail.com", "flittlefrog06018@gmail.com", ADMIN_DEFAULT_PASSWORD, "系統管理員", "設計支援部", "admin"),
@@ -384,6 +394,122 @@ class AuthService:
                 },
                 "message": "🎉 新密碼設定完成，已開通並登入系統！"
             }
+
+    def request_password_reset(self, email: str, ip: str = "", user_agent: str = "") -> Dict[str, Any]:
+        """忘記密碼：產生 6 位數驗證碼並寄送至已開通帳號的信箱（15 分鐘有效）"""
+        from app.services.email_service import send_password_reset_email
+        email_clean = (email or "").strip().lower()
+        if not email_clean:
+            return {"success": False, "message": "請輸入您的公司 Email"}
+
+        now_dt = _now_tw()
+        now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+        expires_str = (now_dt + timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(COALESCE(email, '')) = ?",
+                (email_clean, email_clean)
+            )
+            user = cursor.fetchone()
+            if not user:
+                return {"success": False, "message": "查無此 Email 帳號，請確認輸入是否正確或先提出申請"}
+            if user["role"] == "admin":
+                return {"success": False, "message": "系統管理員帳號不支援前台自助重設，請由管理者後台處理"}
+            if user["status"] == "pending":
+                return {"success": False, "message": "此帳號尚在審核中，通過核准後即可直接設定新密碼"}
+            if user["status"] == "approved_wait_pw":
+                return {"success": False, "code": "NEED_SET_PASSWORD", "message": "此帳號已通過審核，請直接返回登入頁輸入 Email 設定新密碼"}
+            if user["status"] != "approved":
+                return {"success": False, "message": "此帳號目前為停用或已拒絕狀態，無法重設密碼"}
+
+            target_email = (user["email"] or user["username"]).strip().lower()
+            reset_code = f"{secrets.randbelow(900000) + 100000}"
+            code_hash = hashlib.sha256(f"{target_email}:{reset_code}:DAIKIN_RESET_2026".encode("utf-8")).hexdigest()
+
+            cursor.execute("DELETE FROM password_reset_codes WHERE LOWER(email) = ?", (target_email,))
+            cursor.execute(
+                "INSERT INTO password_reset_codes (email, code_hash, expires_at, attempts, created_at) VALUES (?, ?, ?, 0, ?)",
+                (target_email, code_hash, expires_str, now_str)
+            )
+            cursor.execute(
+                """INSERT INTO audit_logs
+                   (username, email, display_name, department, action, ip_address, user_agent, details, timestamp)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (target_email, target_email, user["display_name"], user["department"] or "", "REQUEST_PASSWORD_RESET", ip, user_agent, "申請忘記密碼驗證碼", now_str)
+            )
+            conn.commit()
+
+        mail_res = send_password_reset_email(target_email, user["display_name"], reset_code)
+        msg = f"📧 已寄出 6 位數驗證碼至 {target_email}（15 分鐘內有效），請至信箱查收！"
+        if not mail_res.get("sent"):
+            msg = f"已產生 6 位數驗證碼（本機未設定寄信服務，請於後端終端機查看驗證碼）。"
+        return {"success": True, "email": target_email, "message": msg}
+
+    def reset_password_with_code(self, email: str, code: str, new_password: str, ip: str = "", user_agent: str = "") -> Dict[str, Any]:
+        """驗證 6 位數驗證碼並重設為 8 位強密碼"""
+        email_clean = (email or "").strip().lower()
+        code_clean = (code or "").strip()
+        pw = new_password or ""
+
+        if not email_clean or not code_clean:
+            return {"success": False, "message": "請輸入 Email 與 6 位數驗證碼"}
+        if len(pw) < 8:
+            return {"success": False, "message": "新密碼長度至少需 8 個字元"}
+        if not re.search(r"[A-Z]", pw) or not re.search(r"[a-z]", pw) or not re.search(r"[0-9]", pw) or not re.search(r"[^A-Za-z0-9]", pw):
+            return {"success": False, "message": "新密碼須同時包含：英文大寫、英文小寫、數字及特殊符號"}
+
+        now_str = _now_tw().strftime("%Y-%m-%d %H:%M:%S")
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT * FROM password_reset_codes WHERE LOWER(email) = ?", (email_clean,))
+            rec = cursor.fetchone()
+            if not rec:
+                return {"success": False, "message": "尚未申請驗證碼或驗證碼已失效，請重新寄送"}
+            if now_str > rec["expires_at"]:
+                cursor.execute("DELETE FROM password_reset_codes WHERE LOWER(email) = ?", (email_clean,))
+                conn.commit()
+                return {"success": False, "message": "驗證碼已過期（超過 15 分鐘），請重新寄送"}
+            if int(rec["attempts"] or 0) >= 5:
+                cursor.execute("DELETE FROM password_reset_codes WHERE LOWER(email) = ?", (email_clean,))
+                conn.commit()
+                return {"success": False, "message": "驗證碼錯誤次數過多，請重新寄送新驗證碼"}
+
+            expected_hash = hashlib.sha256(f"{email_clean}:{code_clean}:DAIKIN_RESET_2026".encode("utf-8")).hexdigest()
+            if not secrets.compare_digest(expected_hash, rec["code_hash"]):
+                new_attempts = int(rec["attempts"] or 0) + 1
+                cursor.execute("UPDATE password_reset_codes SET attempts = ? WHERE LOWER(email) = ?", (new_attempts, email_clean))
+                conn.commit()
+                remain = max(0, 5 - new_attempts)
+                return {"success": False, "message": f"驗證碼錯誤（剩餘 {remain} 次嘗試機會）"}
+
+            cursor.execute(
+                "SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(COALESCE(email, '')) = ?",
+                (email_clean, email_clean)
+            )
+            user = cursor.fetchone()
+            if not user:
+                return {"success": False, "message": "查無此 Email 帳號"}
+
+            salt = secrets.token_hex(8)
+            pwd_hash = self._hash_password(pw, salt)
+            cursor.execute(
+                "UPDATE users SET password_hash = ?, salt = ?, status = 'approved', is_active = 1 WHERE id = ?",
+                (pwd_hash, salt, user["id"])
+            )
+            cursor.execute("DELETE FROM password_reset_codes WHERE LOWER(email) = ?", (email_clean,))
+            cursor.execute("DELETE FROM sessions WHERE LOWER(username) = ?", (str(user["username"]).lower(),))
+            user_email = user["email"] or user["username"]
+            cursor.execute(
+                """INSERT INTO audit_logs
+                   (username, email, display_name, department, action, ip_address, user_agent, details, timestamp)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (user_email, user_email, user["display_name"], user["department"] or "", "RESET_PASSWORD", ip, user_agent, "透過忘記密碼驗證碼重設密碼", now_str)
+            )
+            conn.commit()
+
+        return {"success": True, "email": user_email, "message": "🎉 密碼已成功重設！請使用新密碼登入系統。"}
 
     def get_pending_users(self) -> List[Dict[str, Any]]:
         with self._get_connection() as conn:
