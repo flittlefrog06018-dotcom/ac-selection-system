@@ -220,8 +220,8 @@ class ExportService:
                 raw_ping = room.get("area_ping") or room.get("ping_val") or room.get("ping")
                 ping_val = float(raw_ping) if raw_ping is not None and float(raw_ping) > 0 else (round(area_m2 * 0.3025, 2) if area_m2 > 0 else 0.0)
                 
-                # 🎯 每坪負荷基準 (kcal/hr/坪)
-                final_suggested_kcal_per_ping = float(room.get("calc_basis") or room.get("final_suggested_kcal_per_ping") or room.get("base_suggested_load") or 600.0)
+                # 🎯 每坪負荷基準 (kcal/hr/坪)：優先採用已含環境加成偏置與特殊熱源之實際每坪負荷
+                final_suggested_kcal_per_ping = float(room.get("final_suggested_kcal_per_ping") or room.get("final_kcal_per_ping") or room.get("calc_basis") or room.get("base_suggested_load") or 600.0)
                 kw_per_ping = round(final_suggested_kcal_per_ping / 860.0, 2)
                 
                 # 🎯 總熱負荷 kcal/hr 與 kW

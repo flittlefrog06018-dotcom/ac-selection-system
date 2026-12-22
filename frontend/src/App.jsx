@@ -5834,12 +5834,14 @@ function App() {
         const areaM2 = parseFloat(row.area_m2) || 0;
         const ping = parseFloat(row.area_ping) || parseFloat(row.ping) || parseFloat(row.ping_val) || (areaM2 > 0 ? Math.round(areaM2 * 0.3025 * 100) / 100 : 0);
 
-        let basis = parseFloat(row.calc_basis);
-        if (!basis || basis === 0) basis = 500;
+        let rawBasis = parseFloat(row.calc_basis);
+        if (!rawBasis || rawBasis === 0) rawBasis = 500;
 
+        const demandKcal = parseFloat(row.total_cooling_demand) || Math.round(ping * rawBasis);
+        // 🎯 套用環境加成偏置與特殊熱源後的實際每坪負荷值 (寫入 H 欄以連動公式)
+        const basis = (ping > 0 && demandKcal > 0) ? Math.round(demandKcal / ping) : rawBasis;
         const kwPerPing = parseFloat((basis / 860.0).toFixed(2));
-        const demandKw = parseFloat((ping * kwPerPing).toFixed(1));
-        const demandKcal = parseFloat(row.total_cooling_demand) || Math.round(ping * basis);
+        const demandKw = parseFloat((demandKcal / 860.0).toFixed(1));
 
         const autoFastFallback = clientSideSelectEquipment(demandKcal, row.system_type || fastSystem, row.series || fastSeries, row.unit_type || fastUnitType);
         const modelStr = row.best_match_model || autoFastFallback.model || "";
@@ -6588,8 +6590,9 @@ function App() {
         selection_mode: 'unified',
         data: filteredRows.map(row => {
           const ping = parseFloat(row.area_ping) || 0;
-          const basis = parseFloat(row.calc_basis) || 500;
-          const demandKcal = parseFloat(row.total_cooling_demand) || Math.round(ping * basis);
+          const rawBasis = parseFloat(row.calc_basis) || 500;
+          const demandKcal = parseFloat(row.total_cooling_demand) || Math.round(ping * rawBasis);
+          const effectiveBasis = (ping > 0 && demandKcal > 0) ? Math.round(demandKcal / ping) : rawBasis;
           const qty = parseInt(row.unit_count) || 1;
 
           const activeSys = row.system_type || fastSystem || "VRV";
@@ -6614,10 +6617,10 @@ function App() {
             series: activeSeries,
             unit_type: activeUnitType,
             exposures_str: "",
-            base_suggested_load: basis,
-            calc_basis: basis,
-            final_suggested_kcal_per_ping: basis,
-            final_kcal_per_ping: basis,
+            base_suggested_load: rawBasis,
+            calc_basis: effectiveBasis,
+            final_suggested_kcal_per_ping: effectiveBasis,
+            final_kcal_per_ping: effectiveBasis,
             special_kw: parseFloat(row.special_kw) || 0,
             special_heat_kcal: 0,
             total_cooling_load_kcal: demandKcal,
@@ -7451,7 +7454,7 @@ function App() {
             borderRadius: '4px',
             fontWeight: 'bold'
           }}>
-            v2.36.0 (2026/12/19)
+            v2.37.0 (2026/12/22)
           </span>
           <span style={{ fontSize: '12px', color: '#64748b' }}>Backend: Connected</span>
         </div>
