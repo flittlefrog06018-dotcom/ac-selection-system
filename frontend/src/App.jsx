@@ -6024,10 +6024,17 @@ function App() {
 
         // 🎯 僅在使用者選擇啟用全熱且已配對全熱設備時才填入 Col 43 ~ 53
         if (matchedHrv && isHrvActive) {
-          excelRow.getCell(43).value = "5m2/人";               // Col AQ (43): 人員密度
-          excelRow.getCell(44).value = estPeople;              // Col AR (44): 預計人數
-          excelRow.getCell(45).value = "30CMH/人";             // Col AS (45): 風量規劃基準
-          excelRow.getCell(46).value = reqAirflow;             // Col AT (46): 室內需求風量
+          if (isThisSelectedHrv) {
+            excelRow.getCell(43).value = "5m2/人";                      // Col AQ (43): 人員密度
+            excelRow.getCell(44).value = estPeople;                     // Col AR (44): 預計人數
+            excelRow.getCell(45).value = `${airflowBasis}CMH/人`;       // Col AS (45): 風量規劃基準 (依使用者調整值輸出)
+            excelRow.getCell(46).value = reqAirflow;                    // Col AT (46): 室內需求風量
+          } else {
+            excelRow.getCell(43).value = "-";
+            excelRow.getCell(44).value = "-";
+            excelRow.getCell(45).value = "-";
+            excelRow.getCell(46).value = "-";
+          }
 
           // 僅在首列填入全案全熱交換器規格，後續執行跨列合併 (Merge Cells Col 47 ~ 53)
           if (i === 0) {

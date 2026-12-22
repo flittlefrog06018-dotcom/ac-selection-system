@@ -492,11 +492,17 @@ class ExportService:
                     b_val = float(basis_map.get(str(i), basis_map.get(i, 30.0)))
                     req_airflow = int(est_ppl * b_val)
                     is_this_hrv = i in hrv_sel_set
-
-                    ws.cell(row=row_idx, column=43).value = "5m2/人"
-                    ws.cell(row=row_idx, column=44).value = est_ppl
-                    ws.cell(row=row_idx, column=45).value = "30CMH/人"
-                    ws.cell(row=row_idx, column=46).value = req_airflow
+                    if is_this_hrv:
+                        b_disp = int(b_val) if float(b_val).is_integer() else b_val
+                        ws.cell(row=row_idx, column=43).value = "5m2/人"
+                        ws.cell(row=row_idx, column=44).value = est_ppl
+                        ws.cell(row=row_idx, column=45).value = f"{b_disp}CMH/人"
+                        ws.cell(row=row_idx, column=46).value = req_airflow
+                    else:
+                        ws.cell(row=row_idx, column=43).value = "-"
+                        ws.cell(row=row_idx, column=44).value = "-"
+                        ws.cell(row=row_idx, column=45).value = "-"
+                        ws.cell(row=row_idx, column=46).value = "-"
 
                     # 僅在首列填入全案全熱交換器規格，後續執行跨列合併 (Merge Cells Col 47 ~ 53)
                     if i == 0:
