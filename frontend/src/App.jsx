@@ -1526,12 +1526,14 @@ function App() {
   }, []);
 
   const GROUP_COLOR_PALETTE = [
-    { name: "琥珀金", hex: "#f59e0b", bg: "rgba(245, 158, 11, 0.15)", border: "#f59e0b" },
-    { name: "天空藍", hex: "#3b82f6", bg: "rgba(59, 130, 246, 0.15)", border: "#3b82f6" },
-    { name: "翡翠綠", hex: "#10b981", bg: "rgba(16, 185, 129, 0.15)", border: "#10b981" },
-    { name: "紫羅蘭", hex: "#8b5cf6", bg: "rgba(139, 92, 246, 0.15)", border: "#8b5cf6" },
-    { name: "玫瑰紅", hex: "#f43f5e", bg: "rgba(244, 63, 94, 0.15)", border: "#f43f5e" },
-    { name: "青碧色", hex: "#14b8a6", bg: "rgba(20, 184, 166, 0.15)", border: "#14b8a6" }
+    { name: "天空藍", hex: "#38bdf8", bg: "rgba(56, 189, 248, 0.20)", outdoorBg: "#132a4a", solidBg: "#112440", border: "#38bdf8" },
+    { name: "翡翠綠", hex: "#10b981", bg: "rgba(16, 185, 129, 0.20)", outdoorBg: "#0d3328", solidBg: "#0c2b22", border: "#10b981" },
+    { name: "琥珀金", hex: "#f59e0b", bg: "rgba(245, 158, 11, 0.20)", outdoorBg: "#38270d", solidBg: "#2e200c", border: "#f59e0b" },
+    { name: "紫羅蘭", hex: "#a855f7", bg: "rgba(168, 85, 247, 0.20)", outdoorBg: "#2b1947", solidBg: "#23153a", border: "#a855f7" },
+    { name: "玫瑰紅", hex: "#f43f5e", bg: "rgba(244, 63, 94, 0.20)", outdoorBg: "#3d1524", solidBg: "#32121e", border: "#f43f5e" },
+    { name: "青碧色", hex: "#14b8a6", bg: "rgba(20, 184, 166, 0.20)", outdoorBg: "#0c3336", solidBg: "#0b2a2d", border: "#14b8a6" },
+    { name: "活力橘", hex: "#f97316", bg: "rgba(249, 115, 22, 0.20)", outdoorBg: "#3b1f0d", solidBg: "#30190c", border: "#f97316" },
+    { name: "靛藍紫", hex: "#6366f1", bg: "rgba(99, 102, 241, 0.20)", outdoorBg: "#1e1f4d", solidBg: "#181940", border: "#6366f1" }
   ];
   const getOutdoorModelsForSystem = (sysType, seriesVal, outdoorTypeVal, powerSupplyVal, indoorModel = '') => {
     const isMultiSeries = (seriesVal && (seriesVal.includes('MULTI') || seriesVal.includes('多聯')));
@@ -7461,7 +7463,7 @@ function App() {
             borderRadius: '4px',
             fontWeight: 'bold'
           }}>
-            v2.37.0 (2026/12/22)
+            v2.38.0 (2026/12/23)
           </span>
           <span style={{ fontSize: '12px', color: '#64748b' }}>Backend: Connected</span>
         </div>
@@ -9624,19 +9626,22 @@ function App() {
                             };
                           }
 
+                          // 🎯 依畫面實際出現的室外機群組順序分配固定且不重複的高辨識色系，確保不同室外機系統底色明確區分
+                          const orderedGroupIds = [];
+                          rows.forEach((r, i) => {
+                            const grp = outdoorGroups.find(g => g.id === r.outdoorGroupId) || (defaultVrvIndices.includes(i) ? fallbackVrvCard : null);
+                            if (grp && !orderedGroupIds.includes(grp.id)) {
+                              orderedGroupIds.push(grp.id);
+                            }
+                          });
+
                           return rows.map((row, index) => {
                             const isFallbackVrv = defaultVrvIndices.includes(index);
                             const gCard = outdoorGroups.find(g => g.id === row.outdoorGroupId) || (isFallbackVrv ? fallbackVrvCard : null);
-                            const SOLID_GROUP_BGS = {
-                              'rgba(59, 130, 246, 0.32)': '#132247',
-                              'rgba(16, 185, 129, 0.32)': '#0c2e24',
-                              'rgba(245, 158, 11, 0.32)': '#33240d',
-                              'rgba(236, 72, 153, 0.32)': '#331326',
-                              'rgba(139, 92, 246, 0.32)': '#22153b',
-                              'rgba(6, 182, 212, 0.32)': '#092933',
-                              'rgba(249, 115, 22, 0.32)': '#331a0c',
-                              'rgba(168, 85, 247, 0.32)': '#28143b',
-                            };
+                            const groupOrderIdx = gCard ? orderedGroupIds.indexOf(gCard.id) : -1;
+                            const effectiveGroupColor = (gCard && groupOrderIdx >= 0)
+                              ? GROUP_COLOR_PALETTE[groupOrderIdx % GROUP_COLOR_PALETTE.length]
+                              : (gCard?.color || null);
                             const effectiveSys = row.system_type || fastSystem || gCard?.system_type || 'VRV';
                             const SYSTEM_VISUAL_STYLES = {
                               VRV: { bg: 'rgba(59, 130, 246, 0.16)', solidBg: '#10203e', border: '#3b82f6' },
@@ -9644,10 +9649,10 @@ function App() {
                               SA: { bg: 'rgba(245, 158, 11, 0.14)', solidBg: '#2b200d', border: '#f59e0b' },
                             };
                             const sysVisual = SYSTEM_VISUAL_STYLES[effectiveSys] || SYSTEM_VISUAL_STYLES.VRV;
-                            const rowAccentBorder = (gCard && gCard.color?.border) ? gCard.color.border : sysVisual.border;
-                            const solidRowBg = (gCard && gCard.color) ? (SOLID_GROUP_BGS[gCard.color.bg] || '#111e38') : sysVisual.solidBg;
-                            const rowColorStyle = (gCard && gCard.color) ? {
-                              backgroundColor: gCard.color.bg || sysVisual.bg,
+                            const rowAccentBorder = effectiveGroupColor?.border || sysVisual.border;
+                            const solidRowBg = effectiveGroupColor?.solidBg || sysVisual.solidBg;
+                            const rowColorStyle = effectiveGroupColor ? {
+                              backgroundColor: effectiveGroupColor.bg || sysVisual.bg,
                               borderLeft: `4px solid ${rowAccentBorder}`
                             } : {
                               backgroundColor: sysVisual.bg,
@@ -10281,16 +10286,24 @@ function App() {
                                       return null;
                                     }
 
+                                    const outdoorCellBg = effectiveGroupColor?.outdoorBg || effectiveGroupColor?.bg || gCard.color.bg;
+                                    const outdoorAccentBorder = effectiveGroupColor?.border || gCard.color.border;
+                                    const outdoorGroupSeparator = {
+                                      borderTop: groupOrderIdx > 0 ? `2px solid ${outdoorAccentBorder}` : undefined,
+                                      borderBottom: '1px solid rgba(148, 163, 184, 0.25)'
+                                    };
+
                                     return (
                                       <>
                                         <td
                                           rowSpan={gSpan}
                                           style={{
                                             ...styles.td,
+                                            ...outdoorGroupSeparator,
                                             verticalAlign: 'middle',
                                             textAlign: 'center',
-                                            backgroundColor: isSelectionError ? '#450a0a' : gCard.color.bg,
-                                            borderLeft: `4px solid ${gCard.color.border}`,
+                                            backgroundColor: isSelectionError ? '#450a0a' : outdoorCellBg,
+                                            borderLeft: `4px solid ${outdoorAccentBorder}`,
                                             minWidth: '160px'
                                           }}
                                         >
@@ -10342,9 +10355,10 @@ function App() {
                                             rowSpan={gSpan}
                                             style={{
                                               ...styles.td,
+                                              ...outdoorGroupSeparator,
                                               verticalAlign: 'middle',
                                               textAlign: 'center',
-                                              backgroundColor: gCard.color.bg
+                                              backgroundColor: outdoorCellBg
                                             }}
                                           >
                                             <select
@@ -10373,12 +10387,13 @@ function App() {
                                           rowSpan={gSpan}
                                           style={{
                                             ...styles.td,
+                                            ...outdoorGroupSeparator,
                                             verticalAlign: 'middle',
                                             textAlign: 'center',
                                             color: '#34d399',
                                             fontWeight: 'bold',
                                             fontSize: '15px',
-                                            backgroundColor: gCard.color.bg
+                                            backgroundColor: outdoorCellBg
                                           }}
                                         >
                                           {gCard.outdoor_count || 1} 台
@@ -10388,12 +10403,13 @@ function App() {
                                           rowSpan={gSpan}
                                           style={{
                                             ...styles.td,
+                                            ...outdoorGroupSeparator,
                                             verticalAlign: 'middle',
                                             textAlign: 'center',
                                             color: isPowerValid ? '#a855f7' : '#64748b',
                                             fontWeight: 'bold',
                                             fontSize: '15px',
-                                            backgroundColor: gCard.color.bg
+                                            backgroundColor: outdoorCellBg
                                           }}
                                         >
                                           {!isNoModel && isPowerValid && outdoorCapKw ? `${parseFloat(outdoorCapKw).toFixed(1)} kW` : '-'}
@@ -10412,12 +10428,13 @@ function App() {
                                             rowSpan={gSpan}
                                             style={{
                                               ...styles.td,
+                                              ...outdoorGroupSeparator,
                                               verticalAlign: 'middle',
                                               textAlign: 'center',
                                               color: isNoModel ? '#64748b' : (isPowerValid ? ratioColor : '#ef4444'),
                                               fontWeight: 'bold',
                                               fontSize: '15px',
-                                              backgroundColor: gCard.color.bg,
+                                              backgroundColor: outdoorCellBg,
                                               minWidth: '105px'
                                             }}
                                             title={isNoModel ? "無此機型" : (!isPowerValid ? `⚠️ 警示：電源不符` : `連結率 = (室內能力指數總和 ${sumIndoorIndex} / 室外能力指數 ${outdoorCapIndex}) * 100% = ${rawRatio.toFixed(1)}%`)}
